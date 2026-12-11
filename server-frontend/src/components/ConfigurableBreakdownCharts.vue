@@ -57,20 +57,22 @@ function persist() {
   saveBreakdownCharts(props.storageKey, charts.value, options.value);
 }
 
-function chartView(chart) {
-  return buildHistoryChartView(points.value, { ...chart, ...historyView.value });
-}
+const chartViews = computed(() => charts.value.map((chart) => (
+  buildHistoryChartView(points.value, { ...chart, ...historyView.value })
+)));
+
+const artStyleGroups = computed(() => (
+  groupArtStyleSeriesOptions(points.value, historyView.value)
+));
+
+const seriesChoiceLists = computed(() => charts.value.map((chart) => (
+  chart.source === "all" || chart.source === "artStyle"
+    ? []
+    : seriesPickerOptions(points.value, chart.source, historyView.value)
+)));
 
 function chartTitle(chart) {
   return sources.value.find((item) => item.id === chart.source)?.label || chart.source;
-}
-
-function seriesChoices(chart) {
-  return seriesPickerOptions(points.value, chart.source, historyView.value);
-}
-
-function artStyleGroups() {
-  return groupArtStyleSeriesOptions(points.value, historyView.value);
 }
 
 function artSetOpen(setCode) {
@@ -176,7 +178,7 @@ function closeSeriesTiles() {
           >
             <template v-if="chart.source === 'artStyle'">
               <button
-                v-for="item in artStyleGroups().top"
+                v-for="item in artStyleGroups.top"
                 :key="item.id"
                 type="button"
                 class="breakdown-chart-series-option"
@@ -186,7 +188,7 @@ function closeSeriesTiles() {
                 <span class="breakdown-chart-series-label">{{ item.label }}</span>
               </button>
               <section
-                v-for="group in artStyleGroups().groups"
+                v-for="group in artStyleGroups.groups"
                 :key="group.setCode || group.label"
                 class="breakdown-chart-series-group"
               >
@@ -224,7 +226,7 @@ function closeSeriesTiles() {
               </section>
             </template>
             <button
-              v-for="item in chart.source === 'artStyle' ? [] : seriesChoices(chart)"
+              v-for="item in seriesChoiceLists[index]"
               :key="item.id"
               type="button"
               class="breakdown-chart-series-option"
@@ -245,8 +247,8 @@ function closeSeriesTiles() {
           <BreakdownHistoryChart
             :title="chartTitle(chart)"
             :show-title="false"
-            :dates="chartView(chart).dates"
-            :series="chartView(chart).series"
+            :dates="chartViews[index].dates"
+            :series="chartViews[index].series"
             :source="chart.source"
             :metric="historyView.metric"
             :scale="historyView.scale"

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDeckBrowserSections,
   buildDeckGalleryItems,
   deckDayRows,
   filterDecksForGallery,
@@ -176,5 +177,45 @@ describe("deckBrowse gallery helpers", () => {
     ]);
     expect(items[2].colors).toEqual(["W"]);
     expect(items[5].colors).toEqual(["W", "U"]);
+  });
+
+  it("labels colour groups with real combination names", () => {
+    const decks = [
+      { id: "w", name: "White" },
+      { id: "wu", name: "Birds" },
+      { id: "c", name: "Colorless" },
+    ];
+    const pages = {
+      w: { previewCards: [{ section: "commander", colorIdentity: ["W"] }] },
+      wu: { previewCards: [{ section: "commander", colorIdentity: ["U", "W"] }] },
+      c: { previewCards: [{ section: "commander", colorIdentity: [] }] },
+    };
+    const sections = buildDeckBrowserSections(decks, pages, "", {
+      groupBy: "color",
+      sortBy: "color",
+    });
+    expect(sections.map((section) => section.label)).toEqual([
+      "White",
+      "Azorius",
+      "Colorless",
+    ]);
+  });
+
+  it("can flatten the browser into one ungrouped list", () => {
+    const decks = [
+      { id: "b", name: "Beta" },
+      { id: "a", name: "Alpha", favorite: true },
+    ];
+    const pages = {
+      a: { previewCards: [{ section: "commander", colorIdentity: ["R"] }] },
+      b: { previewCards: [{ section: "commander", colorIdentity: ["U"] }] },
+    };
+    const sections = buildDeckBrowserSections(decks, pages, "", {
+      groupBy: "none",
+      sortBy: "name",
+    });
+    expect(sections).toHaveLength(1);
+    expect(sections[0].key).toBe("all");
+    expect(sections[0].decks.map((deck) => deck.id)).toEqual(["a", "b"]);
   });
 });

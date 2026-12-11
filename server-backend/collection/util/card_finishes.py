@@ -14,6 +14,8 @@ FINISH_LABELS = {
     FINISH_ETCHED: "Etched",
 }
 
+SURGE_FOIL_LABEL = "Surge foil"
+
 FINISH_SCRYFALL = {
     FINISH_NONFOIL: "nonfoil",
     FINISH_FOIL: "foil",
@@ -41,11 +43,39 @@ GUIDE_PRICE_GROUPS = {
 }
 
 
-def finish_label(finish: int | str | None) -> str:
+def scryfall_is_surge_foil(card: dict | None) -> bool:
+    """True when Scryfall tags the print with ``promo_types: surgefoil``."""
+    if not card:
+        return False
+    promo_types = {str(value).lower() for value in (card.get("promo_types") or [])}
+    return "surgefoil" in promo_types
+
+
+def row_is_surge_foil(row) -> bool:
+    if row is None:
+        return False
+    if isinstance(row, dict):
+        raw = row.get("is_surge_foil", row.get("isSurgeFoil"))
+    else:
+        try:
+            raw = row["is_surge_foil"]
+        except (KeyError, IndexError, TypeError):
+            raw = None
+    if raw in (None, ""):
+        return False
+    try:
+        return bool(int(raw))
+    except (TypeError, ValueError):
+        return bool(raw)
+
+
+def finish_label(finish: int | str | None, *, surge_foil: bool = False) -> str:
     try:
         finish_id = int(finish)
     except (TypeError, ValueError):
         return "Unknown"
+    if surge_foil and finish_id == FINISH_FOIL:
+        return SURGE_FOIL_LABEL
     return FINISH_LABELS.get(finish_id, "Unknown")
 
 

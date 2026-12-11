@@ -21,8 +21,8 @@ const canCreate = computed(() =>
 
 function decksRoute(deckId = "") {
   return deckId
-    ? { path: "/collection/decks", query: { deck: String(deckId) } }
-    : { path: "/collection/decks" };
+    ? { name: "deck-detail", params: { deckId: String(deckId) } }
+    : { name: "decks" };
 }
 
 function goBack() {

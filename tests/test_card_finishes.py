@@ -10,14 +10,18 @@ from util.card_finishes import (  # noqa: E402
     FINISH_ETCHED,
     FINISH_FOIL,
     FINISH_NONFOIL,
+    SURGE_FOIL_LABEL,
     card_finish_flags,
     finish_available,
     finish_has_pricing,
+    finish_label,
     infer_finish_for_print,
     normalize_finish,
     parse_finish_from_row,
     resolve_purchase_finish,
     resolve_valuation_finish,
+    row_is_surge_foil,
+    scryfall_is_surge_foil,
 )
 from util.cardmarket_prices import price_from_guide_entry  # noqa: E402
 
@@ -174,6 +178,21 @@ class CardFinishesTests(unittest.TestCase):
             ),
             FINISH_FOIL,
         )
+
+    def test_scryfall_is_surge_foil(self):
+        self.assertTrue(scryfall_is_surge_foil({"promo_types": ["surgefoil"]}))
+        self.assertFalse(scryfall_is_surge_foil({"promo_types": ["boosterfun"]}))
+        self.assertFalse(scryfall_is_surge_foil({}))
+
+    def test_finish_label_surge_foil(self):
+        self.assertEqual(finish_label(FINISH_FOIL, surge_foil=True), SURGE_FOIL_LABEL)
+        self.assertEqual(finish_label(FINISH_FOIL), "Foil")
+        self.assertEqual(finish_label(FINISH_NONFOIL, surge_foil=True), "Non-foil")
+
+    def test_row_is_surge_foil(self):
+        self.assertTrue(row_is_surge_foil({"is_surge_foil": 1}))
+        self.assertFalse(row_is_surge_foil({"is_surge_foil": 0}))
+        self.assertFalse(row_is_surge_foil({}))
 
 
 if __name__ == "__main__":

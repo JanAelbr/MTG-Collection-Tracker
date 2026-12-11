@@ -14,6 +14,19 @@ from util.db_migrate import ensure_card_columns  # noqa: E402
 from util.storage_tables import ensure_storage_tables  # noqa: E402
 
 
+def _mocked_finish_prices(**overrides):
+    prices = {
+        "trend": 2.0,
+        "avg": 2.0,
+        "avg7": 2.0,
+        "avg30": 2.0,
+        "avg1": 2.0,
+        "low": 1.5,
+    }
+    prices.update(overrides)
+    return {finish: dict(prices) for finish in (0, 1, 2)}
+
+
 class StatsApiServiceTests(unittest.TestCase):
     def setUp(self):
         bump_cache_epoch()
@@ -96,16 +109,9 @@ class StatsApiServiceTests(unittest.TestCase):
         self.conn.close()
         self.temp_dir.cleanup()
 
-    @patch("api.services.pricing_helpers.values_by_strategy_for_finish")
+    @patch("api.services.pricing_helpers.strategy_values_by_finish")
     def test_collection_stats_returns_summary(self, values_mock):
-        values_mock.return_value = {
-            "trend": 2.0,
-            "avg": 2.0,
-            "avg7": 2.0,
-            "avg30": 2.0,
-            "avg1": 2.0,
-            "low": 1.5,
-        }
+        values_mock.return_value = _mocked_finish_prices()
         payload = stats_service.load_collection_stats(self.conn, set_code="LTR")
         self.assertEqual(payload["setCode"], "LTR")
         self.assertEqual(payload["stats"]["ownedCount"], 1)
@@ -117,16 +123,9 @@ class StatsApiServiceTests(unittest.TestCase):
         self.assertEqual(rarity["rare"]["owned"], 1)
         self.assertEqual(rarity["rare"]["catalog"], 1)
 
-    @patch("api.services.pricing_helpers.values_by_strategy_for_finish")
+    @patch("api.services.pricing_helpers.strategy_values_by_finish")
     def test_all_sets_stats_group_by_set(self, values_mock):
-        values_mock.return_value = {
-            "trend": 2.0,
-            "avg": 2.0,
-            "avg7": 2.0,
-            "avg30": 2.0,
-            "avg1": 2.0,
-            "low": 1.5,
-        }
+        values_mock.return_value = _mocked_finish_prices()
         self.conn.execute(
             """
             INSERT INTO cards (
@@ -157,9 +156,9 @@ class StatsApiServiceTests(unittest.TestCase):
         self.assertEqual(ltr["count"], 1)
         self.assertEqual(ltr["profit"], 1.0)
 
-    @patch("api.services.pricing_helpers.values_by_strategy_for_finish")
+    @patch("api.services.pricing_helpers.strategy_values_by_finish")
     def test_strategy_switch_reuses_valued_owned_cache(self, values_mock):
-        values_mock.return_value = {"trend": 2.0, "low": 1.5}
+        values_mock.return_value = _mocked_finish_prices(trend=2.0, low=1.5)
         trend_payload = stats_service.load_collection_stats(self.conn, set_code="LTR")
         self.assertEqual(trend_payload["stats"]["profit"], 1.0)
         self.conn.execute(
@@ -171,7 +170,7 @@ class StatsApiServiceTests(unittest.TestCase):
         self.conn.commit()
         low_payload = stats_service.load_collection_stats(self.conn, set_code="LTR")
         self.assertEqual(low_payload["stats"]["profit"], 0.5)
-        self.assertEqual(values_mock.call_count, 3)
+        self.assertEqual(values_mock.call_count, 1)
 
     @patch("api.services.stats_service.load_owned_collection_data")
     def test_set_scoped_stats_loads_one_set(self, load_owned):
@@ -202,7 +201,7 @@ class StatsApiServiceTests(unittest.TestCase):
             stats_service.load_collection_stats(self.conn, set_code="LTR")
             load_owned.assert_not_called()
 
-    @patch("api.services.pricing_helpers.values_by_strategy_for_finish")
+    @patch("api.services.pricing_helpers.strategy_values_by_finish")
     def test_vectorized_strategy_apply_matches_legacy_path(self, values_mock):
         import pandas as pd
 
@@ -212,14 +211,14 @@ class StatsApiServiceTests(unittest.TestCase):
             build_neutral_owned_df,
         )
 
-        values_mock.return_value = {
-            "trend": None,
-            "avg": None,
-            "avg7": None,
-            "avg30": None,
-            "avg1": None,
-            "low": None,
-        }
+        values_mock.return_value = _mocked_finish_prices(
+            trend=None,
+            avg=None,
+            avg7=None,
+            avg30=None,
+            avg1=None,
+            low=None,
+        )
         raw = pd.DataFrame([{
             "set_code": "LTR",
             "collector_number": "1",

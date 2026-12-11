@@ -3,7 +3,7 @@ import "../styles/sets-page.css";
 import { computed, onMounted, reactive, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { api, clearClientCache } from "../api";
+import { api, clearClientCache, peekCachedGet } from "../api";
 import LoadingIndicator from "../components/LoadingIndicator.vue";
 import {
   fetchAvailableManagerSets,
@@ -25,8 +25,8 @@ import {
   isSetsPagePromoType,
 } from "../utils/setBrowserSubsets";
 
-const trackedSets = ref([]);
-const loading = ref(true);
+const trackedSets = ref(peekCachedGet("/manager/sets")?.sets || []);
+const loading = ref(!trackedSets.value.length);
 const loadError = ref("");
 const filterQuery = ref("");
 const statusFilter = ref("all");
@@ -443,8 +443,10 @@ async function loadSelected() {
 }
 
 onMounted(async () => {
-  loading.value = true;
-  await refreshLists({ forceAvailable: true });
+  if (!trackedSets.value.length) {
+    loading.value = true;
+  }
+  await refreshLists();
   loading.value = false;
 });
 </script>

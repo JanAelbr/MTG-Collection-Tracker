@@ -96,7 +96,7 @@ The repo tracks **source code**, not your local database or generated caches.
 | Tracked in git | Not tracked in git |
 |----------------|-------------------|
 | `scripts/`, `server-backend/`, `server-frontend/`, `tests/`, `docs/` | `.venv/` |
-| `readme.md`, `requirements.txt` | `%LOCALAPPDATA%\MtgCollectionTracker\` (`app.db`, `catalog.db`, `profiles/`) |
+| `readme.md`, `requirements.txt` | `%LOCALAPPDATA%\MtgCollectionTracker\` (`app.db`, `catalog.db`, `profiles/`, `chat.json`) |
 | | Cardmarket cache, Scryfall cache |
 | | `runtime/` (LAN published frontend, TLS, logs) |
 
@@ -154,6 +154,24 @@ The app is a **PWA** (installable; icons in `server-frontend/public/`). Regenera
 **API docs (Swagger UI):** browse and try endpoints at http://localhost:8000/docs (or http://localhost:5173/docs during dev). ReDoc is at `/redoc`; the OpenAPI schema is at `/openapi.json`.
 
 Data lives in `%LOCALAPPDATA%\MtgCollectionTracker\` (Windows) or `~/MtgCollectionTracker/` elsewhere: `app.db` (profile list), `catalog.db` (shared cards, sets, and prices), and `profiles/<id>/profile.db` (that profile's collection). An older `collection.db` is split into this layout on first start and kept as a backup.
+
+#### Chat
+
+**Ask**, at the bottom-right of the app, answers questions about the collection and cards. It looks facts up through this app's HTTP API. It does not read the database or other internals.
+
+The provider is app config, not a Settings page. Create `chat.json` in the app data folder above (the same folder as `app.db`):
+
+```json
+{
+  "baseUrl": "https://api.openai.com/v1",
+  "apiKey": "your-key",
+  "model": "gpt-4o-mini"
+}
+```
+
+`baseUrl` is an OpenAI-compatible `/v1` root, so a local server works too. Omit `apiKey` for a local server that does not need one. The file is read when you send a message. Do not commit it. Questions, and the API data used to answer them, are sent to that provider.
+
+`allowMethods` defaults to `["GET"]`, so Ask only reads the API. It still cannot call backup, change profiles, or start a price sync. `maxToolRounds` defaults to 4. Set `"enabled": false` to turn Ask off without deleting the file.
 
 #### LAN runtime (startup service)
 
@@ -308,7 +326,7 @@ Available on Collection, Storage, Decks, and card detail responses.
 python -m unittest discover -s tests -v
 ```
 
-Covers tracked sets, deck helpers, Cardmarket backfill, price history, art styles, set catalog sync, card metadata, reports API, manager favourites, set ordering, set completion, set code aliases, collection backup, and per-copy ownership APIs.
+Covers tracked sets, deck helpers, Cardmarket backfill, price history, art styles, set catalog sync, card metadata, reports API, manager favourites, set ordering, set completion, set code aliases, collection backup, per-copy ownership APIs, and chat.
 
 ---
 

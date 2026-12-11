@@ -14,6 +14,7 @@ from api.profile_middleware import ProfileContextMiddleware
 from api.routers import (
     backup,
     cards,
+    chat,
     deck_builder,
     decks,
     favorites,
@@ -28,7 +29,7 @@ from api.routers import (
     stats,
     storage,
 )
-from lib.config import FRONTEND_DIST
+from lib.config import FRONTEND_DIST, load_chat_config
 from lib.db import single_database_path
 from lib.run_log import configure_logging, get_logger
 from util.storage_layout import bootstrap_storage
@@ -87,6 +88,7 @@ async def lifespan(_app: FastAPI):
     except Exception:
         log.exception("API startup failed during storage bootstrap")
         raise
+    _log_chat_config()
     yield
     log.info("API shutting down")
 
@@ -124,6 +126,13 @@ app = FastAPI(
         {"name": "sales", "description": "For-sale listings and sold archive."},
         {"name": "prices", "description": "Cardmarket price sync."},
         {"name": "backup", "description": "Collection backup export and restore."},
+        {
+            "name": "chat",
+            "description": (
+                "Questions about the collection and cards. The assistant calls this HTTP API. "
+                "Provider settings are read from chat.json in the app data folder, not from Settings."
+            ),
+        },
     ],
 )
 
@@ -182,6 +191,18 @@ app.include_router(deck_builder.router, prefix="/api")
 app.include_router(cards.router, prefix="/api")
 app.include_router(prices.router, prefix="/api")
 app.include_router(backup.router, prefix="/api")
+app.include_router(chat.router, prefix="/api")
+
+
+def _log_chat_config() -> None:
+    chat_config = load_chat_config()
+    if chat_config.configured:
+        log.info("Chat ready (model %s)", chat_config.model)
+        return
+    if chat_config.error:
+        log.warning("Chat disabled: %s (%s)", chat_config.error, chat_config.path)
+        return
+    log.info("Chat is not configured (%s)", chat_config.path)
 
 
 def _mount_frontend() -> None:

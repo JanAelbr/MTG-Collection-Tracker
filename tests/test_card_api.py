@@ -145,6 +145,46 @@ class CardApiServiceTests(unittest.TestCase):
         self.assertEqual(len(payload["setGallery"]["cards"]), 2)
         self.assertEqual(payload["setGallery"]["cards"][1]["collectorNumber"], "2")
         self.assertEqual(payload["finishes"]["0"]["guidePrices"]["trend"], 2.0)
+        self.assertIn("cardmarketLinks", payload)
+        self.assertIn("isSurgeFoil", payload)
+
+    @patch("api.services.card_service.load_price_guide_index", return_value={})
+    @patch("api.services.pricing_service.all_guide_prices_for_card")
+    @patch("api.services.card_service.all_guide_prices_for_card")
+    def test_load_card_detail_exposes_distinct_cardmarket_links(
+        self, guide_prices, pricing_guide, _guide_index,
+    ):
+        guide_prices.return_value = {
+            "nonfoil": {"trend": 1.0},
+            "foil": {"trend": 2.0},
+        }
+        pricing_guide.return_value = guide_prices.return_value
+        self.conn.execute(
+            """
+            UPDATE cards
+            SET cardmarket_url = ?,
+                cardmarket_url_foil = ?,
+                is_surge_foil = 1
+            WHERE set_code = 'LTR' AND collector_number = '1'
+            """,
+            (
+                "https://www.cardmarket.com/en/Magic/Products?idProduct=9001",
+                "https://www.cardmarket.com/en/Magic/Products?idProduct=9002",
+            ),
+        )
+        self.conn.commit()
+
+        payload = card_service.load_card_detail(self.conn, "LTR", "1")
+
+        self.assertTrue(payload["isSurgeFoil"])
+        self.assertEqual(payload["finishes"]["1"]["label"], "Surge foil")
+        self.assertEqual(len(payload["cardmarketLinks"]), 2)
+        self.assertEqual(payload["cardmarketLinks"][0]["label"], "Non-foil")
+        self.assertEqual(payload["cardmarketLinks"][1]["label"], "Surge foil")
+        self.assertIn("9001", payload["cardmarketLinks"][0]["url"])
+        self.assertIn("9002", payload["cardmarketLinks"][1]["url"])
+        self.assertEqual(payload["cardmarketUrlNonfoil"], payload["finishes"]["0"]["cardmarketUrl"])
+        self.assertEqual(payload["cardmarketUrlFoil"], payload["finishes"]["1"]["cardmarketUrl"])
 
     @patch("api.services.pricing_service.all_guide_prices_for_card")
     @patch("api.services.card_service.all_guide_prices_for_card")

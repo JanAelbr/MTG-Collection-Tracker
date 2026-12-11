@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { api } from "../api";
+import { api, peekCachedGet } from "../api";
 import BrowseSelect from "../components/BrowseSelect.vue";
 import CollectionGalleryScaleControl from "../components/CollectionGalleryScaleControl.vue";
 import CollectionGroupTree from "../components/CollectionGroupTree.vue";
@@ -680,12 +680,24 @@ async function loadLocations(preferred = "") {
   selectedSlugs.value = resolveSelectedSlugs(preferredList);
 }
 
+function cachedStoragePayloads(slugs, kind) {
+  const payloads = slugs.map((slug) =>
+    peekCachedGet(`/storage/locations/${encodeURIComponent(slug)}/${kind}`),
+  );
+  return payloads.every(Boolean) ? payloads : null;
+}
+
 async function loadCards() {
   if (viewMode.value === "breakdown") {
     return;
   }
   if (!selectedSlugs.value.length) {
     cardsPayload.value = null;
+    return;
+  }
+  const cached = cachedStoragePayloads(selectedSlugs.value, "cards");
+  if (cached) {
+    cardsPayload.value = mergeStorageCardPayloads(cached);
     return;
   }
   await runCardsLoad(async () => {
@@ -699,6 +711,11 @@ async function loadCards() {
 async function loadBreakdown() {
   if (!selectedSlugs.value.length) {
     breakdownPayload.value = null;
+    return;
+  }
+  const cached = cachedStoragePayloads(selectedSlugs.value, "breakdown");
+  if (cached) {
+    breakdownPayload.value = mergeStorageBreakdownPayloads(cached);
     return;
   }
   await runBreakdownLoad(async () => {
@@ -1725,7 +1742,7 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div v-if="isBreakdownView && loadingBreakdown" class="storage-empty">
+        <div v-if="isBreakdownView && loadingBreakdown && !displayedBreakdown" class="storage-empty">
           <LoadingIndicator label="Loading breakdown…" />
         </div>
 
@@ -1737,7 +1754,7 @@ onMounted(async () => {
           :set-labels="breakdownSetLabels"
         />
 
-        <div v-else-if="loadingCards" class="storage-empty">
+        <div v-else-if="loadingCards && !cardsPayload" class="storage-empty">
           <LoadingIndicator label="Loading cards…" />
         </div>
 

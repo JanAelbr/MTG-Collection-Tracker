@@ -2,82 +2,58 @@
 import "../styles/decks.css";
 import { computed, nextTick, onActivated, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import DeckGallery from "../components/DeckGallery.vue";
-import CreateDeckModal from "../components/CreateDeckModal.vue";
 import DeckCardGrid from "../components/DeckCardGrid.vue";
 import DeckCardStacks from "../components/DeckCardStacks.vue";
+import DeckCardsTable from "../components/DeckCardsTable.vue";
 import DeckOverview from "../components/DeckOverview.vue";
 import DeckSwapCardModal from "../components/DeckSwapCardModal.vue";
 import DeckCsvImportModal from "../components/DeckCsvImportModal.vue";
-import DeckCardQtyControl from "../components/DeckCardQtyControl.vue";
-import DeckOwnedToggle from "../components/DeckOwnedToggle.vue";
-import CardFinishBadge from "../components/CardFinishBadge.vue";
-import CardSetSymbol from "../components/CardSetSymbol.vue";
 import DeckCommanderPane from "../components/DeckCommanderPane.vue";
-import DeckTypeIcon from "../components/DeckTypeIcon.vue";
-import GalleryLoadingOverlay from "../components/GalleryLoadingOverlay.vue";
 import CollectionGalleryScaleControl from "../components/CollectionGalleryScaleControl.vue";
 import ManaSymbols from "../components/ManaSymbols.vue";
-import ManaCost from "../components/ManaCost.vue";
-import CardPreview from "../components/CardPreview.vue";
 import { api, clearClientCache } from "../api";
 import { cacheKeyFor, getCachedEntry } from "../apiCache";
 import LoadingIndicator from "../components/LoadingIndicator.vue";
 import { useAsyncLoad } from "../composables/useAsyncLoad";
 import { usePricingSettings } from "../composables/pricingSettings";
 import {
-  effectiveDeckOwnedQty,
-  isDeckCardFullyOwned,
   mergeOwnershipPatchesIntoPages,
   ownershipRevision,
 } from "../composables/cardContextMenu";
 import {
-  DECK_CARDS_VIEW_KEY,
   DECK_CARD_SCALE_OPTIONS,
-  filterDecksForGallery,
   getStoredDeckCardScale,
-  getStoredDeckCardsView,
   setStoredDeckCardScale,
-  sortDecksForGallery,
 } from "../utils/deckBrowse";
-import { useDeckGalleryFilter } from "../composables/deckGalleryFilter";
+import { useDeckCardsView } from "../composables/deckCardsView";
 import { useDeckRename } from "../composables/useDeckRename";
 import {
   buildDeckCardGroups,
   buildEmptyDeckCardGroups,
-  cardTypeGroup,
   commanderColorIdentity,
-  deckTypeIconType,
-  deckTypeLabel,
-  formatDeckGroupHeading,
   DECK_COLOR_ORDER,
   filterDeckCards,
   sortDeckCards,
   splitCommanderCards,
 } from "../utils/deckCards";
-import { cardFinish, cardRouteQuery } from "../utils/finishes";
-import { formatCardRoles } from "../utils/deckPower";
-import {
-  formatEuro,
-} from "../utils/format";
+import { cardFinish } from "../utils/finishes";
 import { colorIdentityBackgroundStyle } from "../utils/mtgTheme";
 
 defineOptions({ name: "DecksView" });
 
 const route = useRoute();
 const router = useRouter();
-const { deckGalleryFilter } = useDeckGalleryFilter();
 
-const deckId = ref("");
+const deckId = computed(() => String(route.params.deckId || "").trim());
 const browseIndex = ref(null);
-const deckCardsView = ref(getStoredDeckCardsView());
+const { deckCardsView, setDeckCardsView } = useDeckCardsView();
 const deckSearchQuery = ref("");
 const deckOwnershipFilter = ref("all");
 const deckColorFilters = ref([]);
 const deckCardSort = ref("name");
+const deckCardSortDir = ref("asc");
 /** Collapsed type-group keys shared across Images / Stacks / Table. */
 const collapsedDeckTypeKeys = ref(new Set());
-const createDeckOpen = ref(false);
 const csvImportOpen = ref(false);
 const storagePickModal = ref({
   open: false,
@@ -211,7 +187,7 @@ const filteredAllDeckCards = computed(() =>
 );
 
 const activeFilteredCards = computed(() => {
-  if (deckCardsView.value === "stacks") {
+  if (deckCardsView.value === "stacks" || deckCardsView.value === "table") {
     return filteredAllDeckCards.value;
   }
   if (deckCardsView.value === "overview") {
@@ -234,19 +210,34 @@ const groupedBrowseCards = computed(() => {
   if (isDeckEmpty.value) {
     return buildEmptyDeckCardGroups();
   }
-  return buildDeckCardGroups(filteredDeckCards.value, deckCardSort.value);
+  return buildDeckCardGroups(filteredDeckCards.value, deckCardSort.value, deckCardSortDir.value);
 });
 
 const groupedStackCards = computed(() => {
   if (!(browseStats.value?.cards || []).length) {
     return buildEmptyDeckCardGroups();
   }
-  return buildDeckCardGroups(filteredAllDeckCards.value, deckCardSort.value);
+  return buildDeckCardGroups(filteredAllDeckCards.value, deckCardSort.value, deckCardSortDir.value);
 });
 
+const groupedTableCards = computed(() => {
+  const allCards = browseStats.value?.cards || [];
+  if (!allCards.length) {
+    return buildEmptyDeckCardGroups();
+  }
+  return buildDeckCardGroups(filteredAllDeckCards.value, deckCardSort.value, deckCardSortDir.value);
+});
+
+const isTableBrowser = computed(
+  () => deckCardsView.value === "table" && Boolean(activeBrowseDeck.value),
+);
+
 const activeTypeGroupKeys = computed(() => {
-  const groups =
-    deckCardsView.value === "stacks" ? groupedStackCards.value : groupedBrowseCards.value;
+  const groups = deckCardsView.value === "stacks"
+    ? groupedStackCards.value
+    : deckCardsView.value === "table"
+      ? groupedTableCards.value
+      : groupedBrowseCards.value;
   return (groups || []).filter((group) => group.kind === "type").map((group) => group.key);
 });
 
@@ -501,86 +492,6 @@ async function onDeckRenamed(updatedDeck) {
   }
 }
 
-async function onDeckFavorited(updatedDeck) {
-  if (updatedDeck && browseIndex.value?.decks) {
-    browseIndex.value = {
-      ...browseIndex.value,
-      decks: browseIndex.value.decks.map((deck) =>
-        String(deck.id) === String(updatedDeck.id) ? { ...deck, ...updatedDeck } : deck,
-      ),
-    };
-  }
-}
-
-async function onDeckDeleted(deletedDeckId) {
-  const deletedKey = String(deletedDeckId);
-  if (browseIndex.value) {
-    const pages = { ...(browseIndex.value.pages || {}) };
-    delete pages[deletedKey];
-    browseIndex.value = {
-      ...browseIndex.value,
-      decks: (browseIndex.value.decks || []).filter(
-        (deck) => String(deck.id) !== deletedKey,
-      ),
-      pages,
-    };
-  }
-  if (String(deckId.value) === deletedKey) {
-    const remaining = visibleGalleryDecks().filter(
-      (deck) => String(deck.id) !== deletedKey,
-    );
-    if (remaining.length) {
-      selectBrowseDeck(String(remaining[0].id));
-    } else {
-      deckId.value = "";
-      syncDeckRoute();
-    }
-  }
-}
-
-function openCreateDeck() {
-  createDeckOpen.value = true;
-}
-
-async function onDeckCreated(deck) {
-  if (!deck?.id) {
-    await loadBrowseIndex();
-    return;
-  }
-  try {
-    const payload = await api.getDeckBrowse(deck.id);
-    const existingDecks = browseIndex.value?.decks || [];
-    const hasDeck = existingDecks.some((item) => String(item.id) === String(deck.id));
-    browseIndex.value = {
-      ...(browseIndex.value || {}),
-      decks: hasDeck ? existingDecks : [...existingDecks, payload.deck || deck],
-      pages: {
-        ...(browseIndex.value?.pages || {}),
-        [String(deck.id)]: payload.stats,
-      },
-    };
-    mergeOwnershipPatchesIntoPages(browseIndex.value.pages);
-  } catch {
-    await loadBrowseIndex();
-  }
-  selectBrowseDeck(String(deck.id));
-}
-
-function cardRoute(card) {
-  if (!card.setCode || !card.collectorNumber) {
-    return null;
-  }
-  const query = cardRouteQuery(cardFinish(card));
-  if (deckId.value) {
-    query.deck = deckId.value;
-  }
-  return {
-    name: "card",
-    params: { setCode: card.setCode, collectorNumber: card.collectorNumber },
-    query,
-  };
-}
-
 async function refreshUnpricedMetadata() {
   if (!deckId.value || refreshingUnpricedMetadata.value) {
     return;
@@ -606,120 +517,42 @@ watch(deckId, () => {
   unpricedMetadataError.value = "";
 });
 
-function isOnDecksRoute() {
-  return route.name === "decks" || route.path.startsWith("/collection/decks");
+function isOnDeckDetailRoute() {
+  return route.name === "deck-detail";
 }
 
-function visibleGalleryDecks() {
-  return filterDecksForGallery(
-    sortDecksForGallery(decks.value, browsePages.value),
-    browsePages.value,
-    deckGalleryFilter.value,
-  );
-}
-
-function firstGalleryDeckId() {
-  const visible = visibleGalleryDecks();
-  return visible.length ? String(visible[0].id) : "";
-}
-
-function syncDeckIdFromRoute() {
-  const requested = typeof route.query.deck === "string" ? route.query.deck.trim() : "";
-  const visible = visibleGalleryDecks();
-  if (requested && visible.some((deck) => String(deck.id) === requested)) {
-    deckId.value = requested;
-    return;
-  }
-  const nextId = firstGalleryDeckId();
-  if (nextId) {
-    deckId.value = nextId;
-  } else {
-    deckId.value = "";
-  }
-}
-
-function ensureVisibleDeckSelected() {
-  if (!browseIndex.value) {
-    return;
-  }
-  const visible = visibleGalleryDecks();
-  if (!visible.length) {
-    if (deckId.value) {
-      deckId.value = "";
-      syncDeckRoute();
-    }
-    return;
-  }
-  if (!visible.some((deck) => String(deck.id) === String(deckId.value))) {
-    selectBrowseDeck(String(visible[0].id));
-  }
-}
-
-function syncDeckRoute() {
-  // DecksView is KeepAlive'd: never rewrite the URL while another page is active.
-  // Otherwise leaving /collection/decks?deck=<non-first> clears ?deck, the route watcher falls
-  // back to the first gallery deck, and this replace hijacks the navigation.
-  if (!isOnDecksRoute()) {
-    return;
-  }
-  const desiredDeck = deckId.value ? String(deckId.value) : "";
-  const currentDeck = typeof route.query.deck === "string" ? route.query.deck : "";
-  if (currentDeck === desiredDeck) {
-    return;
-  }
-  router.replace({
-    path: "/collection/decks",
-    query: desiredDeck ? { deck: desiredDeck } : {},
-  });
-}
-
-function selectBrowseDeck(nextDeckId) {
-  const changed = String(nextDeckId) !== String(deckId.value);
-  deckId.value = nextDeckId;
-  deckSearchQuery.value = "";
-  deckColorFilters.value = [];
-  syncDeckRoute();
-  if (changed) {
-    void ensureActiveDeckCardsLoaded();
-  }
+function goToDecksBrowser() {
+  router.push({ name: "decks" });
 }
 
 function changeDeckCardsView(nextView) {
-  deckCardsView.value = nextView;
-  localStorage.setItem(DECK_CARDS_VIEW_KEY, nextView);
+  if (
+    nextView !== "table"
+    && !["name", "type", "color", "value"].includes(deckCardSort.value)
+  ) {
+    deckCardSort.value = "name";
+    deckCardSortDir.value = "asc";
+  }
+  setDeckCardsView(nextView);
 }
 
-function deckCardOwnershipClass(card) {
-  ownershipRevision.value;
-  const qty = Number(card?.qty) || 0;
-  const ownedQty = effectiveDeckOwnedQty(card);
-  if (isDeckCardFullyOwned(card)) {
-    return "is-owned";
+function toggleDeckTableSort(field) {
+  if (!field) {
+    return;
   }
-  if (ownedQty > 0 && ownedQty < qty) {
-    return "is-partial";
+  if (deckCardSort.value === field) {
+    deckCardSortDir.value = deckCardSortDir.value === "asc" ? "desc" : "asc";
+    return;
   }
-  return "is-missing";
+  deckCardSort.value = field;
+  deckCardSortDir.value = ["value", "unitValue", "qty", "owned", "profit", "bought"].includes(field)
+    ? "desc"
+    : "asc";
 }
 
 watch(deckId, () => {
-  syncDeckRoute();
-});
-
-watch(
-  () => route.query.deck,
-  () => {
-    if (!isOnDecksRoute()) {
-      return;
-    }
-    syncDeckIdFromRoute();
-    if (deckId.value && !route.query.deck) {
-      syncDeckRoute();
-    }
-  },
-);
-
-watch(deckId, () => {
+  deckSearchQuery.value = "";
+  deckColorFilters.value = [];
   void ensureActiveDeckCardsLoaded();
 });
 
@@ -727,22 +560,8 @@ watch(ownershipRevision, () => {
   mergeOwnershipPatchesIntoPages(browseIndex.value?.pages);
 });
 
-watch(
-  [deckGalleryFilter, decks, () => browseIndex.value?.pages],
-  () => {
-    if (!isOnDecksRoute() || !hasMounted.value) {
-      return;
-    }
-    ensureVisibleDeckSelected();
-  },
-);
-
 onMounted(async () => {
   await Promise.all([loadBrowseIndex(), fetchPricingSettings()]);
-  syncDeckIdFromRoute();
-  if (deckId.value && !route.query.deck) {
-    syncDeckRoute();
-  }
   await ensureActiveDeckCardsLoaded();
   hasMounted.value = true;
 });
@@ -751,66 +570,42 @@ onActivated(async () => {
   if (!hasMounted.value) {
     return;
   }
-  if (!browseIndex.value) {
+  if (!browseIndex.value || !browseIndexCacheFresh()) {
     await loadBrowseIndex();
-    if (isOnDecksRoute()) {
-      syncDeckIdFromRoute();
-      if (deckId.value && !route.query.deck) {
-        syncDeckRoute();
-      }
-    }
+  }
+  if (isOnDeckDetailRoute()) {
     await ensureActiveDeckCardsLoaded();
-    return;
   }
-  if (!browseIndexCacheFresh()) {
-    await loadBrowseIndex();
-  }
-  if (isOnDecksRoute()) {
-    syncDeckIdFromRoute();
-    if (deckId.value && !route.query.deck) {
-      syncDeckRoute();
-    }
-  }
-  await ensureActiveDeckCardsLoaded();
 });
 </script>
 
 <template>
-  <div class="decks-page">
+  <div class="decks-page is-deck-detail" :class="{ 'is-table-browser': isTableBrowser }">
     <div v-if="loadingBrowse && !browseIndex" class="storage-empty">
       <LoadingIndicator label="Loading decks…" />
     </div>
 
     <template v-else-if="browseIndex">
-      <div class="deck-gallery-wrap">
-        <GalleryLoadingOverlay
-          :loading="loadingBrowse && !!browseIndex"
-          label="Refreshing decks…"
-        >
-          <DeckGallery
-            :decks="decks"
-            :pages="browsePages"
-            :active-deck-id="deckId"
-            :on-renamed="onDeckRenamed"
-            :on-deleted="onDeckDeleted"
-            :on-favorited="onDeckFavorited"
-            @select="selectBrowseDeck"
-            @create="openCreateDeck"
-          />
-        </GalleryLoadingOverlay>
-      </div>
-
       <div
         v-if="browseStats && activeBrowseDeck"
         class="deck-detail"
+        :class="{ 'is-table-browser': isTableBrowser }"
       >
         <section
           class="table-panel deck-cards-panel"
+          :class="{ 'is-table-browser': isTableBrowser }"
           :style="activeDeckIdentityStyle"
         >
           <div class="deck-cards-sticky">
             <div class="deck-cards-sticky-head">
               <div class="deck-rename-wrap deck-cards-sticky-title-wrap">
+                <button
+                  type="button"
+                  class="deck-detail-back"
+                  @click="goToDecksBrowser"
+                >
+                  ← All decks
+                </button>
                 <div v-if="stickyRenaming" class="deck-rename-title-row">
                   <input
                     ref="stickyRenameInputRef"
@@ -977,14 +772,17 @@ onActivated(async () => {
                 </div>
               </div>
 
-              <div class="deck-cards-filter-group-compact">
+              <div
+                v-if="!isTableBrowser"
+                class="deck-cards-filter-group-compact"
+              >
                 <span class="deck-cards-filter-label">Sort</span>
                 <div class="button-group deck-cards-filter-group">
                   <button
                     type="button"
                     class="filter-button"
                     :class="{ active: deckCardSort === 'name' }"
-                    @click="deckCardSort = 'name'"
+                    @click="deckCardSort = 'name'; deckCardSortDir = 'asc'"
                   >
                     Name
                   </button>
@@ -992,7 +790,7 @@ onActivated(async () => {
                     type="button"
                     class="filter-button"
                     :class="{ active: deckCardSort === 'type' }"
-                    @click="deckCardSort = 'type'"
+                    @click="deckCardSort = 'type'; deckCardSortDir = 'asc'"
                   >
                     Type
                   </button>
@@ -1000,7 +798,7 @@ onActivated(async () => {
                     type="button"
                     class="filter-button"
                     :class="{ active: deckCardSort === 'color' }"
-                    @click="deckCardSort = 'color'"
+                    @click="deckCardSort = 'color'; deckCardSortDir = 'asc'"
                   >
                     Color
                   </button>
@@ -1008,7 +806,7 @@ onActivated(async () => {
                     type="button"
                     class="filter-button"
                     :class="{ active: deckCardSort === 'value' }"
-                    @click="deckCardSort = 'value'"
+                    @click="deckCardSort = 'value'; deckCardSortDir = 'desc'"
                   >
                     Value
                   </button>
@@ -1020,9 +818,10 @@ onActivated(async () => {
           <div
             class="deck-cards-layout"
             :class="{
-              'has-commander': commanderCards.length && !['stacks', 'overview'].includes(deckCardsView),
+              'has-commander': commanderCards.length && !['stacks', 'overview', 'table'].includes(deckCardsView),
               'is-stacks-view': deckCardsView === 'stacks',
               'is-overview-view': deckCardsView === 'overview',
+              'is-table-browser': isTableBrowser,
             }"
           >
               <div v-if="showDeckCardsLoading" class="storage-empty deck-cards-loading">
@@ -1030,7 +829,7 @@ onActivated(async () => {
               </div>
               <template v-else>
               <DeckCommanderPane
-                v-if="!['stacks', 'overview'].includes(deckCardsView)"
+                v-if="!['stacks', 'overview', 'table'].includes(deckCardsView)"
                 :cards="commanderCards"
                 :default-deck-id="deckId"
                 :show-deck-remove="true"
@@ -1041,7 +840,10 @@ onActivated(async () => {
               />
 
               <div class="deck-cards-main-pane" :style="deckCardScaleStyle">
-                <p v-if="isFilterEmpty" class="storage-empty deck-cards-filter-empty">
+                <p
+                  v-if="isFilterEmpty && !isTableBrowser"
+                  class="storage-empty deck-cards-filter-empty"
+                >
                   No other cards match the current filters.
                 </p>
 
@@ -1086,194 +888,23 @@ onActivated(async () => {
                   @deck-changed="onDeckCardChanged"
                 />
 
-                <table v-else-if="deckCardsView === 'table'" class="reports-table deck-cards-table">
-                  <thead>
-                    <tr>
-                      <th>Mana</th>
-                      <th>In deck</th>
-                      <th>Card</th>
-                      <th>Type</th>
-                      <th>Role</th>
-                      <th>Value</th>
-                      <th>Owned</th>
-                    </tr>
-                  </thead>
-                  <tbody v-if="isDeckEmpty">
-                    <tr class="deck-cards-empty-row">
-                      <td colspan="7">
-                        <p class="storage-empty deck-cards-empty-message">This deck is empty.</p>
-                        <button
-                          type="button"
-                          class="btn btn-primary btn-small"
-                          @click="openEmptyDeckAdd"
-                        >
-                          Add cards
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tbody v-else>
-                    <template v-for="group in groupedBrowseCards" :key="group.key">
-                      <tr
-                        v-if="group.kind === 'section' && !group.cards?.length"
-                        class="deck-cards-group-row deck-cards-section-row"
-                      >
-                        <td colspan="7">
-                          <div class="deck-cards-group-heading">
-                            <DeckTypeIcon :type="deckTypeIconType(group)" />
-                            <span>{{ formatDeckGroupHeading(group) }}</span>
-                          </div>
-                        </td>
-                      </tr>
-                      <template v-else-if="group.kind === 'type' || group.cards?.length">
-                        <tr
-                          class="deck-cards-group-row"
-                          :class="{
-                            'deck-cards-type-group-row': group.kind === 'type',
-                            'is-collapsed': group.kind === 'type' && !isDeckTypeExpanded(group.key),
-                          }"
-                        >
-                          <td colspan="7">
-                            <div
-                              class="deck-cards-group-heading"
-                              :class="{ 'deck-type-collapse-toggle': group.kind === 'type' }"
-                            >
-                              <button
-                                v-if="group.kind === 'type'"
-                                type="button"
-                                class="deck-type-collapse-button"
-                                :aria-expanded="isDeckTypeExpanded(group.key)"
-                                :aria-label="`${isDeckTypeExpanded(group.key) ? 'Collapse' : 'Expand'} ${group.label}`"
-                                @click="toggleDeckTypeCollapsed(group.key)"
-                              >
-                                <span class="deck-type-collapse-chevron" aria-hidden="true">▾</span>
-                                <DeckTypeIcon :type="deckTypeIconType(group)" />
-                                <span>{{ formatDeckGroupHeading(group) }}</span>
-                              </button>
-                              <template v-else>
-                                <DeckTypeIcon :type="deckTypeIconType(group)" />
-                                <span>{{ formatDeckGroupHeading(group) }}</span>
-                              </template>
-                              <button
-                                v-if="group.kind === 'type' && deckId"
-                                type="button"
-                                class="deck-cards-group-add"
-                                :title="`Add ${group.label.toLowerCase()} to deck`"
-                                @click.stop="openTableTypeAdd(group)"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                        <tr
-                          v-for="card in group.cards"
-                          v-show="group.kind !== 'type' || isDeckTypeExpanded(group.key)"
-                          :key="`${group.key}-${card.section}-${card.cardName}-${card.setCode}-${card.collectorNumber}`"
-                          class="deck-cards-row"
-                          :class="deckCardOwnershipClass(card)"
-                        >
-                          <td><ManaCost :mana-cost="card.manaCost || ''" :size="18" /></td>
-                          <td class="deck-cards-qty-cell">
-                            <div class="deck-cards-qty-actions">
-                              <DeckCardQtyControl
-                                :card="card"
-                                :deck-id="deckId"
-                                :deck-name="activeBrowseDeck?.label || activeBrowseDeck?.name || ''"
-                                compact
-                                inline
-                                @changed="onDeckCardChanged"
-                                @removed="onDeckCardRemoved"
-                              />
-                              <button
-                                type="button"
-                                class="deck-card-swap-btn"
-                                aria-label="Swap card from storage"
-                                title="Swap with owned card from storage"
-                                @click.stop="openSwapModal(card)"
-                              >
-                                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                                  <path
-                                    d="M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"
-                                    fill="currentColor"
-                                  />
-                                </svg>
-                              </button>
-                            </div>
-                          </td>
-                          <td>
-                            <CardPreview
-                              :image-uri="card.imageUri"
-                              :image-uri-back="card.imageUriBack || ''"
-                            >
-                              <span class="deck-cards-name-row">
-                                <CardSetSymbol
-                                  v-if="card.setCode"
-                                  :set-code="card.setCode"
-                                  :family-root="card.familyRoot || ''"
-                                  :rarity="card.rarity || ''"
-                                />
-                                <RouterLink
-                                  v-if="cardRoute(card)"
-                                  :to="cardRoute(card)"
-                                  class="reports-card-link"
-                                >
-                                  {{ card.cardName }}
-                                </RouterLink>
-                                <span v-else>{{ card.cardName }}</span>
-                              </span>
-                            </CardPreview>
-                            <CardFinishBadge :card="card" compact />
-                            <span
-                              v-if="card.cheapestOwnedAlternative"
-                              class="deck-cheapest-alternative"
-                              :title="`Cheapest owned: ${card.cheapestOwnedAlternative.setCode} #${card.cheapestOwnedAlternative.collectorNumber} (${formatEuro(card.cheapestOwnedAlternative.currentValue)})`"
-                            >
-                              ·
-                              <RouterLink
-                                :to="{
-                                  name: 'card',
-                                  params: {
-                                    setCode: card.cheapestOwnedAlternative.setCode,
-                                    collectorNumber: card.cheapestOwnedAlternative.collectorNumber,
-                                  },
-                                  query: cardRouteQuery(card.cheapestOwnedAlternative.finish),
-                                }"
-                                class="reports-card-link"
-                              >
-                                {{ card.cheapestOwnedAlternative.setCode }}
-                                #{{ card.cheapestOwnedAlternative.collectorNumber }}
-                              </RouterLink>
-                            </span>
-                          </td>
-                          <td class="deck-type-label">
-                            <DeckTypeIcon :type="cardTypeGroup(card)" />
-                            <span>{{ deckTypeLabel(cardTypeGroup(card)) }}</span>
-                          </td>
-                          <td class="deck-roles-cell">
-                            <template v-if="formatCardRoles(card.roles).length">
-                              <span
-                                v-for="label in formatCardRoles(card.roles)"
-                                :key="`${card.cardName}-${label}`"
-                                class="deck-role-chip"
-                              >{{ label }}</span>
-                            </template>
-                            <span v-else class="deck-roles-empty">—</span>
-                          </td>
-                          <td>{{ formatEuro(card.currentValue) }}</td>
-                          <td class="manager-checkbox-cell deck-owned-cell">
-                            <DeckOwnedToggle
-                              :card="card"
-                              :deck-id="deckId"
-                              inline
-                              @changed="onDeckCardChanged"
-                            />
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                  </tbody>
-                </table>
+                <DeckCardsTable
+                  v-else-if="deckCardsView === 'table'"
+                  :groups="groupedTableCards"
+                  :deck-id="deckId"
+                  :deck-name="activeBrowseDeck?.label || activeBrowseDeck?.name || ''"
+                  :is-empty="!(browseStats?.cards || []).length"
+                  :is-type-expanded="isDeckTypeExpanded"
+                  :sort-field="deckCardSort"
+                  :sort-dir="deckCardSortDir"
+                  @toggle-type="toggleDeckTypeCollapsed"
+                  @toggle-sort="toggleDeckTableSort"
+                  @add-empty="openEmptyDeckAdd"
+                  @add-type="openTableTypeAdd"
+                  @swap="openSwapModal"
+                  @changed="onDeckCardChanged"
+                  @removed="onDeckCardRemoved"
+                />
               </div>
               </template>
             </div>
@@ -1307,10 +938,11 @@ onActivated(async () => {
       @applied="onDeckCardAdded"
     />
 
-    <CreateDeckModal
-      :open="createDeckOpen"
-      @close="createDeckOpen = false"
-      @created="onDeckCreated"
-    />
+    <div v-else-if="browseIndex && deckId && !activeBrowseDeck" class="storage-empty">
+      <p>Deck not found.</p>
+      <button type="button" class="btn btn-secondary" @click="goToDecksBrowser">
+        Back to decks
+      </button>
+    </div>
   </div>
 </template>

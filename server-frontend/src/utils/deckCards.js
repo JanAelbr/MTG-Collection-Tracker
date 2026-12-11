@@ -277,24 +277,92 @@ function colorSortKey(card) {
   }));
 }
 
-export function sortDeckCards(cards, sortBy) {
+function compareNullableNumbers(left, right, ascending = true) {
+  const leftMissing = left == null || Number.isNaN(Number(left));
+  const rightMissing = right == null || Number.isNaN(Number(right));
+  if (leftMissing && rightMissing) {
+    return 0;
+  }
+  if (leftMissing) {
+    return 1;
+  }
+  if (rightMissing) {
+    return -1;
+  }
+  const diff = Number(left) - Number(right);
+  return ascending ? diff : -diff;
+}
+
+function compareText(left, right, ascending = true) {
+  const diff = String(left || "").localeCompare(String(right || ""), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  return ascending ? diff : -diff;
+}
+
+const RARITY_RANK = {
+  common: 1,
+  uncommon: 2,
+  rare: 3,
+  mythic: 4,
+  special: 5,
+  bonus: 6,
+};
+
+export function sortDeckCards(cards, sortBy, sortDir = null) {
   const sorted = [...(cards || [])];
+  const defaultDesc = sortBy === "value" || sortBy === "qty" || sortBy === "profit" || sortBy === "owned";
+  const ascending = (sortDir || (defaultDesc ? "desc" : "asc")) === "asc";
   sorted.sort((left, right) => {
+    let primary = 0;
     if (sortBy === "value") {
-      const valueDiff = (right.currentValue || 0) - (left.currentValue || 0);
-      if (valueDiff !== 0) {
-        return valueDiff;
-      }
+      primary = compareNullableNumbers(left.currentValue, right.currentValue, ascending);
+    } else if (sortBy === "unitValue") {
+      primary = compareNullableNumbers(left.unitValue, right.unitValue, ascending);
     } else if (sortBy === "type") {
-      const typeDiff = typeSortIndex(left) - typeSortIndex(right);
-      if (typeDiff !== 0) {
-        return typeDiff;
+      primary = typeSortIndex(left) - typeSortIndex(right);
+      if (!ascending) {
+        primary = -primary;
       }
     } else if (sortBy === "color") {
-      const colorDiff = colorSortKey(left) - colorSortKey(right);
-      if (colorDiff !== 0) {
-        return colorDiff;
+      primary = colorSortKey(left) - colorSortKey(right);
+      if (!ascending) {
+        primary = -primary;
       }
+    } else if (sortBy === "cmc") {
+      primary = compareNullableNumbers(left.cmc, right.cmc, ascending);
+    } else if (sortBy === "qty") {
+      primary = compareNullableNumbers(left.qty, right.qty, ascending);
+    } else if (sortBy === "owned") {
+      primary = compareNullableNumbers(left.ownedQty, right.ownedQty, ascending);
+    } else if (sortBy === "set") {
+      primary = compareText(left.setCode, right.setCode, ascending);
+      if (primary === 0) {
+        primary = compareText(left.collectorNumber, right.collectorNumber, ascending);
+      }
+    } else if (sortBy === "finish") {
+      primary = compareNullableNumbers(left.finish ?? left.foil, right.finish ?? right.foil, ascending);
+    } else if (sortBy === "rarity") {
+      primary = compareNullableNumbers(
+        RARITY_RANK[String(left.rarity || "").toLowerCase()] || 0,
+        RARITY_RANK[String(right.rarity || "").toLowerCase()] || 0,
+        ascending,
+      );
+    } else if (sortBy === "artStyle") {
+      primary = compareText(left.artStyle, right.artStyle, ascending);
+    } else if (sortBy === "profit") {
+      primary = compareNullableNumbers(left.profitLoss, right.profitLoss, ascending);
+    } else if (sortBy === "bought") {
+      primary = compareNullableNumbers(left.purchaseValue, right.purchaseValue, ascending);
+    } else if (sortBy === "name") {
+      primary = compareNames(left, right);
+      if (!ascending) {
+        primary = -primary;
+      }
+    }
+    if (primary !== 0) {
+      return primary;
     }
     return compareNames(left, right);
   });
@@ -374,7 +442,7 @@ export function commanderColorIdentity(commanders) {
   return [...colors].sort((a, b) => order.indexOf(a) - order.indexOf(b));
 }
 
-function typeGroupsForSection(section, sectionCards, sortBy = "name") {
+function typeGroupsForSection(section, sectionCards, sortBy = "name", sortDir = null) {
   const present = new Set();
   for (const card of sectionCards || []) {
     const type = cardTypeGroup(card);
@@ -403,7 +471,7 @@ function typeGroupsForSection(section, sectionCards, sortBy = "name") {
       type,
       label: deckTypeLabel(type),
       count: countDeckCards(typeCards),
-      cards: sortDeckCards(typeCards, sortBy),
+      cards: sortDeckCards(typeCards, sortBy, sortDir),
     };
   });
 }
@@ -422,7 +490,7 @@ export function buildEmptyDeckCardGroups(section = "main") {
   ];
 }
 
-export function buildDeckCardGroups(cards, sortBy = "name") {
+export function buildDeckCardGroups(cards, sortBy = "name", sortDir = null) {
   const bySection = new Map();
   for (const card of cards || []) {
     const section = card.section || "main";
@@ -448,7 +516,7 @@ export function buildDeckCardGroups(cards, sortBy = "name") {
         section,
         label: "Commander",
         count: countDeckCards(sectionCards),
-        cards: sortDeckCards(sectionCards, sortBy),
+        cards: sortDeckCards(sectionCards, sortBy, sortDir),
       });
       continue;
     }
@@ -463,7 +531,7 @@ export function buildDeckCardGroups(cards, sortBy = "name") {
       cards: [],
     });
 
-    groups.push(...typeGroupsForSection(section, sectionCards, sortBy));
+    groups.push(...typeGroupsForSection(section, sectionCards, sortBy, sortDir));
   }
 
   return groups;

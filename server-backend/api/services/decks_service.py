@@ -2033,6 +2033,7 @@ def _serialize_deck_card(
     *,
     include_alternatives: bool = True,
     owned_index: dict | None = None,
+    family_roots: dict | None = None,
 ) -> dict:
     from util.card_role_seed import card_roles_for
     from util.deck_helpers import cheapest_owned_printing_by_name
@@ -2041,12 +2042,16 @@ def _serialize_deck_card(
     owned_qty = int(card.get("owned_qty") or 0)
     qty = int(card.get("qty") or 0)
     finish = int(card.get("finish") or 0)
+    set_code = str(card.get("set_code") or "").strip().upper()
     values_by_strategy = values_by_strategy_for_finish(card, finish)
+    roots = family_roots or {}
     entry = {
         "deckId": card.get("deck_id"),
         "deckName": card.get("deck_name"),
         "cardName": card.get("card_name"),
         "setCode": card.get("set_code"),
+        "setLabel": card.get("set_name") or card.get("set_label") or "",
+        "familyRoot": roots.get(set_code) or set_code or "",
         "collectorNumber": card.get("collector_number"),
         "finish": card.get("finish"),
         "foil": card.get("finish"),
@@ -2069,6 +2074,9 @@ def _serialize_deck_card(
         "manaCost": card.get("mana_cost") or "",
         "cmc": card.get("cmc"),
         "rarity": (str(card.get("rarity") or "").strip().lower() or None),
+        "artStyle": card.get("art_style") or "",
+        "power": card.get("power"),
+        "toughness": card.get("toughness"),
         "oracleText": card.get("oracle_text") or "",
         "isBasicLand": bool(card.get("is_basic_land")),
         "roles": card_roles_for(card),
@@ -2095,12 +2103,23 @@ def _serialize_deck_card(
     return entry
 
 
-def _serialize_deck_preview_cards(stats: dict, *, limit: int = 2) -> list[dict]:
+def _serialize_deck_preview_cards(
+    stats: dict,
+    *,
+    limit: int = 2,
+    family_roots: dict | None = None,
+) -> list[dict]:
     preview = []
     for card in stats.get("cards") or []:
         if str(card.get("section") or "") != "commander":
             continue
-        preview.append(_serialize_deck_card(card, include_alternatives=False))
+        preview.append(
+            _serialize_deck_card(
+                card,
+                include_alternatives=False,
+                family_roots=family_roots,
+            )
+        )
         if len(preview) >= limit:
             break
     return preview
@@ -2112,6 +2131,9 @@ def _serialize_deck_stats(
     *,
     include_cards: bool = True,
 ) -> dict:
+    from util.set_families import load_family_roots
+
+    family_roots = load_family_roots(conn) if conn is not None else {}
     payload = {
         "current": stats.get("current"),
         "ownedCurrent": stats.get("ownedCurrent"),
@@ -2130,14 +2152,19 @@ def _serialize_deck_stats(
         "unknownCards": stats.get("unknownCards") or [],
         "winners": stats.get("winners"),
         "losers": stats.get("losers"),
-        "previewCards": _serialize_deck_preview_cards(stats),
+        "previewCards": _serialize_deck_preview_cards(stats, family_roots=family_roots),
     }
     if include_cards:
         from util.deck_helpers import owned_printings_by_name
 
         resolved_index = owned_printings_by_name(conn) if conn is not None else None
         payload["cards"] = [
-            _serialize_deck_card(card, conn, owned_index=resolved_index)
+            _serialize_deck_card(
+                card,
+                conn,
+                owned_index=resolved_index,
+                family_roots=family_roots,
+            )
             for card in (stats.get("cards") or [])
         ]
     return payload

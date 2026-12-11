@@ -6,7 +6,6 @@ from api.cache import get_cache_epoch, memory_cache
 from report.report_data import build_sorted_set_options, load_owned_collection_data
 from report.report_stats import load_catalog_counts
 from report.stats_data import compute_stats_page
-from util.price_history import load_price_snapshot_cache
 from util.set_completion import (
     count_completion_keys,
     count_completion_keys_by_art_style,
@@ -146,7 +145,6 @@ def load_collection_stats(
         catalog_df,
         catalog_art_lookup,
         conn,
-        load_price_snapshot_cache(conn),
         include_client_drilldowns=False,
     )
 

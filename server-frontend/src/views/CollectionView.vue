@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { api, clearClientCache, ignoreAborted } from "../api";
+import { api, clearClientCache, collectionStatsPath, ignoreAborted, peekCachedGet } from "../api";
 import { formatPriceSyncRunningMessage, PRICE_SYNC_POLL_MS, recordCompletedPriceSync } from "../composables/startupPriceSync";
 import LoadingIndicator from "../components/LoadingIndicator.vue";
 import CollectionAllFilters from "../components/CollectionAllFilters.vue";
@@ -466,32 +466,41 @@ async function reloadManagerTable() {
   await managerTable.loadCards();
 }
 
+function collectionStatsParams() {
+  const filters = allCardsFilterParams();
+  return {
+    setCode: filters.setCode,
+    family: filters.family,
+    artStyle: filters.artStyle,
+    ownedFilter: filters.ownedFilter,
+    foilFilter: filters.foilFilter,
+    typeFilter: filters.typeFilter,
+    colorFilters: filters.colorFilters,
+    colorMode: filters.colorMode,
+    storageFilters: filters.storageFilters,
+    search: filters.search,
+    rarityFilter: filters.rarityFilter,
+    cmcMin: filters.cmcMin,
+    cmcMax: filters.cmcMax,
+    priceMin: filters.priceMin,
+    priceMax: filters.priceMax,
+    powerMin: filters.powerMin,
+    toughnessMin: filters.toughnessMin,
+  };
+}
+
 async function loadCollectionStats() {
   if (!isStatsView.value) {
-    statsPayload.value = null;
+    return;
+  }
+  const params = collectionStatsParams();
+  const cached = peekCachedGet(collectionStatsPath(params));
+  if (cached) {
+    statsPayload.value = cached;
     return;
   }
   await runStatsLoad(async () => {
-    const filters = allCardsFilterParams();
-    statsPayload.value = await api.getCollectionStats({
-      setCode: filters.setCode,
-      family: filters.family,
-      artStyle: filters.artStyle,
-      ownedFilter: filters.ownedFilter,
-      foilFilter: filters.foilFilter,
-      typeFilter: filters.typeFilter,
-      colorFilters: filters.colorFilters,
-      colorMode: filters.colorMode,
-      storageFilters: filters.storageFilters,
-      search: filters.search,
-      rarityFilter: filters.rarityFilter,
-      cmcMin: filters.cmcMin,
-      cmcMax: filters.cmcMax,
-      priceMin: filters.priceMin,
-      priceMax: filters.priceMax,
-      powerMin: filters.powerMin,
-      toughnessMin: filters.toughnessMin,
-    });
+    statsPayload.value = await api.getCollectionStats(params);
   });
 }
 

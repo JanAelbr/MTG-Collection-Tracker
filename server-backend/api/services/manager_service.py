@@ -39,6 +39,7 @@ from util.card_finishes import (
     finish_label,
     has_finish_flag,
     normalize_finish,
+    row_is_surge_foil,
 )
 from util.app_tables import ensure_app_tables
 from util.deck_tables import list_deck_sync_set_codes
@@ -726,7 +727,8 @@ def _load_card_pricing_row(
             market_value_etched,
             has_nonfoil,
             has_foil,
-            has_etched
+            has_etched,
+            is_surge_foil
         FROM cards
         WHERE set_code = ? AND collector_number = ?
         """,
@@ -834,9 +836,11 @@ def _build_ownership_summary(
         gain_loss = None
         if current_value is not None:
             gain_loss = (current_value - avg_purchase) * len(copies)
+        surge_foil = row_is_surge_foil(card_row) and finish_id == FINISH_FOIL
         summary.append({
             "finish": finish_id,
-            "label": finish_label(finish_id),
+            "label": finish_label(finish_id, surge_foil=surge_foil),
+            "surgeFoil": surge_foil,
             "count": len(copies),
             "avgPurchase": avg_purchase,
             "currentValue": current_value,
@@ -895,10 +899,12 @@ def load_owned_instances_for_print(
         if purchase is not None and current_value is not None:
             profit_loss = current_value - purchase
         location_type_value = str(location_type or "storage").lower()
+        surge_foil = row_is_surge_foil(card_row) and finish_id == FINISH_FOIL
         entry = {
             "instanceId": int(instance_id),
             "finish": finish_id,
-            "finishLabel": finish_label(finish_id),
+            "finishLabel": finish_label(finish_id, surge_foil=surge_foil),
+            "surgeFoil": surge_foil,
             "finishIndex": index_within_finish,
             "locationSlug": slug,
             "locationLabel": label,
@@ -1429,6 +1435,7 @@ def add_set(conn: sqlite3.Connection, set_code: str) -> dict:
             if code == root or code == normalized:
                 for added_code in reversed(added):
                     remove_tracked_set(conn, added_code)
+                conn.commit()
                 raise ManagerError(str(exc), status_code=404) from exc
 
     if not added:
@@ -1723,6 +1730,7 @@ def _serialize_manager_card(card: dict) -> dict:
         "hasNonfoil": bool(card.get("has_nonfoil")),
         "hasFoil": bool(card.get("has_foil")),
         "hasEtched": bool(card.get("has_etched")),
+        "isSurgeFoil": row_is_surge_foil(card),
         "ownedNonfoil": bool(card.get("owned_nonfoil")),
         "ownedFoil": bool(card.get("owned_foil")),
         "ownedEtched": bool(card.get("owned_etched")),

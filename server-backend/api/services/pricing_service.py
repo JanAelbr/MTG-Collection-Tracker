@@ -1,4 +1,10 @@
-from util.card_finishes import FINISH_ETCHED, FINISH_FOIL, GUIDE_PRICE_GROUPS, is_etched_only_print
+from util.card_finishes import (
+    FINISH_ETCHED,
+    FINISH_FOIL,
+    FINISH_NONFOIL,
+    GUIDE_PRICE_GROUPS,
+    is_etched_only_print,
+)
 from util.cardmarket_prices import (
     _nonfoil_low_is_reliable,
     load_price_guide_index,
@@ -178,19 +184,25 @@ def price_from_strategy(
     )
 
 
-def values_by_strategy_for_finish(card: dict, finish: int) -> dict[str, float | None]:
-    finish_id = int(finish)
+def _guide_prices_for_card(card: dict) -> dict[str, dict]:
     has_nonfoil = card.get("has_nonfoil", card.get("hasNonfoil"))
     has_foil = card.get("has_foil", card.get("hasFoil"))
     has_etched = card.get("has_etched", card.get("hasEtched"))
+    return all_guide_prices_for_card(
+        coerce_cardmarket_url(card.get("cardmarket_url") or card.get("cardmarketUrl")),
+        coerce_cardmarket_url(card.get("cardmarket_url_foil") or card.get("cardmarketUrlFoil")),
+        has_nonfoil=has_nonfoil,
+        has_foil=has_foil,
+        has_etched=has_etched,
+    )
+
+
+def _strategy_values_for_finish(
+    card: dict,
+    finish_id: int,
+    guide_prices: dict[str, dict],
+) -> dict[str, float | None]:
     if finish_id == FINISH_ETCHED:
-        guide_prices = all_guide_prices_for_card(
-            coerce_cardmarket_url(card.get("cardmarket_url") or card.get("cardmarketUrl")),
-            coerce_cardmarket_url(card.get("cardmarket_url_foil") or card.get("cardmarketUrlFoil")),
-            has_nonfoil=has_nonfoil,
-            has_foil=has_foil,
-            has_etched=has_etched,
-        )
         # Cardmarket has no etched metrics. Etched-only prints are sold as foil
         # products — use those real foil fields (mapped onto etched). Otherwise leave unknown.
         if is_etched_only_print(card):
@@ -200,15 +212,22 @@ def values_by_strategy_for_finish(card: dict, finish: int) -> dict[str, float | 
             return dict(guide_prices.get("foil", {}))
         return {strategy_id: None for strategy_id in STRATEGY_KEY_MAP}
 
-    guide_prices = all_guide_prices_for_card(
-        coerce_cardmarket_url(card.get("cardmarket_url") or card.get("cardmarketUrl")),
-        coerce_cardmarket_url(card.get("cardmarket_url_foil") or card.get("cardmarketUrlFoil")),
-        has_nonfoil=has_nonfoil,
-        has_foil=has_foil,
-        has_etched=has_etched,
-    )
     group = GUIDE_PRICE_GROUPS.get(finish_id, "nonfoil")
     return dict(guide_prices.get(group, {}))
+
+
+def values_by_strategy_for_finish(card: dict, finish: int) -> dict[str, float | None]:
+    finish_id = int(finish)
+    return _strategy_values_for_finish(card, finish_id, _guide_prices_for_card(card))
+
+
+def strategy_values_by_finish(card: dict) -> dict[int, dict[str, float | None]]:
+    """Price every finish from a single Cardmarket guide lookup."""
+    guide_prices = _guide_prices_for_card(card)
+    return {
+        finish_id: _strategy_values_for_finish(card, finish_id, guide_prices)
+        for finish_id in (FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED)
+    }
 
 
 def value_from_strategy_map(

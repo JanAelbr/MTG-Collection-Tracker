@@ -565,8 +565,10 @@ def list_cards_for_price_sync(
             has_foil,
             has_etched
         FROM cards
-        WHERE (cardmarket_url IS NOT NULL AND TRIM(cardmarket_url) != '')
-           OR (cardmarket_url_foil IS NOT NULL AND TRIM(cardmarket_url_foil) != '')
+        WHERE (
+            (cardmarket_url IS NOT NULL AND TRIM(cardmarket_url) != '')
+            OR (cardmarket_url_foil IS NOT NULL AND TRIM(cardmarket_url_foil) != '')
+        )
     """
     params: list[str] = []
     explicit = explicit_card_keys(explicit_cards)
@@ -644,6 +646,22 @@ def _values_equal(current_value, price: float) -> bool:
     return current_value is not None and float(current_value) == float(price)
 
 
+def _execute_retrying_lock(conn: sqlite3.Connection, sql: str, params=()):
+    """Retry writes that collide with a catalog import still holding the database."""
+    import time
+
+    delay = 0.05
+    for attempt in range(6):
+        try:
+            return conn.execute(sql, params)
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() or attempt == 5:
+                raise
+            time.sleep(delay)
+            delay *= 2
+    return None
+
+
 def _bulk_update_market_values(
     conn: sqlite3.Connection,
     updates: list[tuple[float, str, str]],
@@ -666,7 +684,8 @@ def _bulk_update_market_values(
         "INSERT INTO _cm_sync_updates (price, set_code, collector_number) VALUES (?, ?, ?)",
         updates,
     )
-    conn.execute(
+    _execute_retrying_lock(
+        conn,
         f"""
         UPDATE cards
         SET {column} = (
@@ -706,7 +725,8 @@ def _bulk_clear_market_values(
         "INSERT INTO _cm_sync_clears (set_code, collector_number) VALUES (?, ?)",
         clears,
     )
-    conn.execute(
+    _execute_retrying_lock(
+        conn,
         f"""
         UPDATE cards
         SET {column} = NULL

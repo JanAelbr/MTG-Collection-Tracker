@@ -8,9 +8,15 @@ import CardmarketIcon from "./CardmarketIcon.vue";
 import CollectionSetLink from "./CollectionSetLink.vue";
 import ScryfallIcon from "./ScryfallIcon.vue";
 import { fetchFavorites, useFavorites } from "../composables/favorites";
-import { displayCardmarketUrl } from "../utils/cardmarketUrl";
+import { cardmarketLinkCaption, cardmarketLinksForCard } from "../utils/cardmarketUrl";
 import { formatEuro } from "../utils/format";
-import { FINISH_NONFOIL, cardRouteQuery, finishLabel, normalizeFinish } from "../utils/finishes";
+import {
+  FINISH_FOIL,
+  FINISH_NONFOIL,
+  cardFinishLabel,
+  cardRouteQuery,
+  normalizeFinish,
+} from "../utils/finishes";
 import { priceStrategyDescription } from "../utils/priceStrategies";
 import { scryfallCardUri, scryfallPrintsSearchUri } from "../utils/scryfall";
 
@@ -41,7 +47,7 @@ const printKey = computed(() => ({
 
 const ownedCopies = computed(() => (card.value?.ownedInstances || []).map((instance) => ({
   instanceId: instance.instanceId,
-  finish: instance.finishLabel || finishLabel(instance.finish),
+  finish: instance.finishLabel || cardFinishLabel(card.value, instance.finish),
   place: instance.locationLabel || "",
 })));
 
@@ -55,7 +61,7 @@ const showEtchedGuidePrices = computed(() =>
   card.value?.guidePriceMatrix?.rows?.some((row) => row.etched != null),
 );
 const priceStrategy = computed(() => card.value?.priceStrategy || "trend");
-const cardmarketLinkUrl = computed(() => displayCardmarketUrl(card.value?.cardmarketUrl));
+const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
 const scryfallCardLinkUrl = computed(() => (
   card.value?.setCode && card.value?.collectorNumber
     ? scryfallCardUri(card.value.setCode, card.value.collectorNumber)
@@ -312,7 +318,7 @@ onDeactivated(() => {
                     <tr>
                       <th>Strategy</th>
                       <th v-if="showNonfoilGuidePrices">Non-foil</th>
-                      <th v-if="showFoilGuidePrices">Foil</th>
+                      <th v-if="showFoilGuidePrices">{{ cardFinishLabel(card, FINISH_FOIL) }}</th>
                       <th v-if="showEtchedGuidePrices">Etched</th>
                     </tr>
                   </thead>
@@ -339,14 +345,15 @@ onDeactivated(() => {
               </div>
               <div class="card-detail-external-links">
                 <a
-                  v-if="cardmarketLinkUrl"
-                  :href="cardmarketLinkUrl"
+                  v-for="link in cardmarketLinks"
+                  :key="`${link.finish}-${link.url}`"
+                  :href="link.url"
                   class="card-detail-external-link card-detail-cardmarket-link"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <CardmarketIcon class="card-detail-external-icon" :size="16" />
-                  <span>View on Cardmarket</span>
+                  <span>{{ cardmarketLinkCaption(link, { multiple: cardmarketLinks.length > 1 }) }}</span>
                 </a>
                 <a
                   v-if="scryfallCardLinkUrl"

@@ -2,7 +2,7 @@
 import "../styles/favorites-home.css";
 import { computed, onActivated, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { api, clearClientCache, ignoreAborted } from "../api";
+import { api, clearClientCache, ignoreAborted, peekCachedGet } from "../api";
 import LoadingIndicator from "../components/LoadingIndicator.vue";
 import { syncFavoritesFromPayload, useFavorites } from "../composables/favorites";
 import { fetchPricingSettings } from "../composables/pricingSettings";
@@ -54,10 +54,10 @@ const showingDetail = computed(() => Boolean(
   || homeRouteQueryValue(route.query.deck),
 ));
 const showChangedOnly = ref(true);
-const payload = ref(null);
-const deckIndex = ref(null);
-const decksLoaded = ref(false);
-const loading = ref(true);
+const payload = ref(peekCachedGet("/favorites"));
+const deckIndex = ref(peekCachedGet("/decks/browse-index"));
+const decksLoaded = ref(Boolean(deckIndex.value));
+const loading = ref(!payload.value);
 const loadError = ref("");
 const dragArtFrom = ref(-1);
 const dragArtOver = ref(-1);
@@ -411,6 +411,13 @@ function artStyleTitle(style) {
 }
 
 async function loadFavorites({ silent = false } = {}) {
+  const cached = peekCachedGet("/favorites");
+  if (cached) {
+    syncFavoritesFromPayload(cached);
+    payload.value = cached;
+    loading.value = false;
+    return;
+  }
   if (!silent) {
     loading.value = true;
     loadError.value = "";
@@ -532,6 +539,12 @@ let unbindChangesNav = () => {};
 let homeReady = false;
 
 async function loadDeckSummaries() {
+  const cached = peekCachedGet("/decks/browse-index");
+  if (cached) {
+    deckIndex.value = cached;
+    decksLoaded.value = true;
+    return;
+  }
   try {
     const next = await ignoreAborted(api.getDeckBrowseIndex());
     if (!next) {
@@ -550,7 +563,7 @@ function deckRoute(deck) {
 }
 
 function deckPageRoute(deck) {
-  return { name: "decks", query: { deck: String(deck.id) } };
+  return { name: "deck-detail", params: { deckId: String(deck.id) } };
 }
 
 const deckZoom = ref(null);

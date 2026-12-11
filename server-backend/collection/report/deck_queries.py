@@ -42,13 +42,18 @@ SELECT
     c.cmc,
     c.mana_cost,
     c.rarity,
+    c.power,
+    c.toughness,
     c.is_basic_land,
+    s.name AS set_name,
     p.purchase_value
 FROM deck_cards dc
 JOIN decks d ON d.deck_id = dc.deck_id
 LEFT JOIN cards c
     ON c.set_code = dc.set_code
     AND c.collector_number = dc.collector_number
+LEFT JOIN sets s
+    ON s.set_code = dc.set_code
 LEFT JOIN purchases p
     ON p.set_code = dc.set_code
     AND p.collector_number = dc.collector_number

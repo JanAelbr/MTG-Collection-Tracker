@@ -998,6 +998,32 @@ body {
   height: calc(100dvh - 110px);
 }
 
+/* Lock deck detail + decks browser to the viewport; content scrolls inside. */
+.app-shell:has(.decks-page.is-table-browser),
+.app-shell:has(.decks-browser-page) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell:has(.decks-page.is-table-browser) .app-main,
+.app-shell:has(.decks-browser-page) .app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.app-shell:has(.decks-page.is-table-browser) .decks-page.is-table-browser,
+.app-shell:has(.decks-browser-page) .decks-browser-page {
+  flex: 1 1 auto;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+}
+
 .storage-breakdown-save-wrap {
   display: inline-flex;
 }
@@ -3805,15 +3831,11 @@ button.price-sync-movers-item.is-down.is-open {
   min-height: 140px;
 }
 
-.gallery-loading-wrap.is-loading .gallery-loading-content {
-  pointer-events: none;
-  user-select: none;
-}
-
 .gallery-loading-overlay {
   position: absolute;
   inset: 0;
   z-index: 20;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5853,6 +5875,10 @@ button.price-sync-movers-item.is-down.is-open {
 
 .card-finish-badge--compact .card-finish-badge-label {
   display: none;
+}
+
+.card-finish-badge.is-surge-foil {
+  letter-spacing: 0.01em;
 }
 
 .card-finish-badge.is-finish-1 {

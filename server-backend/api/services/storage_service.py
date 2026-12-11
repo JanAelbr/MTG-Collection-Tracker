@@ -3,7 +3,7 @@ import sqlite3
 import uuid
 from datetime import date, datetime, timezone
 
-from api.cache import bump_cache_epoch
+from api.cache import bump_cache_epoch, get_cache_epoch, memory_cache
 from api.services.pricing_service import (
     price_from_strategy,
     value_from_strategy_map,
@@ -19,6 +19,7 @@ log = get_logger(__name__)
 
 BREAKDOWN_PRUNE_DAILY_DAYS = 14
 BREAKDOWN_PRUNE_WEEKLY_DAYS = 180
+_HISTORY_CACHE_TTL = 300
 
 LOCATIONS_QUERY = """
 SELECT
@@ -1113,10 +1114,31 @@ def compact_breakdown_history(
     }
 
 
+def _database_identity(conn: sqlite3.Connection) -> str | None:
+    """On-disk path, or None for memory databases that must not share the cache."""
+    row = conn.execute("PRAGMA database_list").fetchone()
+    path = row[2] if row else ""
+    if not path or path == ":memory:":
+        return None
+    return path
+
+
 def list_breakdown_history(conn: sqlite3.Connection) -> dict:
     from util.storage_tables import ensure_storage_tables
 
     ensure_storage_tables(conn)
+    db_path = _database_identity(conn)
+    cache_key = None
+    if db_path is not None:
+        cache_key = memory_cache.make_key(
+            "storage.breakdown_history",
+            {"db": db_path},
+            get_cache_epoch(),
+        )
+        cached = memory_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
     rows = conn.execute(
         """
         SELECT snapshot_id, snapshot_date, created_at, note, price_strategy, payload_json
@@ -1125,7 +1147,10 @@ def list_breakdown_history(conn: sqlite3.Connection) -> dict:
         """
     ).fetchall()
     snapshots = [_serialize_snapshot_row(row, include_payload=True) for row in rows]
-    return compact_breakdown_history(snapshots, set_names=load_set_display_names(conn))
+    result = compact_breakdown_history(snapshots, set_names=load_set_display_names(conn))
+    if cache_key is not None:
+        memory_cache.set(cache_key, result, _HISTORY_CACHE_TTL)
+    return result
 
 
 def _history_point_fingerprint(point: dict) -> tuple:

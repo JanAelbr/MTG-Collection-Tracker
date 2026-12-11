@@ -8,18 +8,24 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from util.card_finishes import FINISH_ETCHED, FINISH_FOIL, FINISH_NONFOIL  # noqa: E402
+from util.cardmarket_catalog import (  # noqa: E402
+    CatalogProduct,
+    ProductCatalogIndex,
+)
 from util.cardmarket_urls import (  # noqa: E402
     _infer_product_from_neighbors,
     _nonfoil_product_points,
     _resolve_repair_nonfoil_product_id,
     audit_cardmarket_urls,
     backfill_cardmarket_urls,
+    cardmarket_links_for_finishes,
     cardmarket_url_for_finish,
     coerce_cardmarket_url,
     find_paired_product_id,
     merge_cardmarket_urls,
     normalize_cardmarket_url_columns,
     repair_finish_flag_url_mismatches,
+    resolve_foil_product_id,
     scryfall_url_targets,
 )
 
@@ -122,13 +128,152 @@ class CardmarketUrlTests(unittest.TestCase):
         url = cardmarket_url_for_finish(row, FINISH_FOIL, guide)
         self.assertIn("735329", url or "")
 
+    def test_cardmarket_links_exposes_distinct_finish_products(self):
+        row = {
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=100",
+            "cardmarket_url_foil": "https://www.cardmarket.com/en/Magic/Products?idProduct=101",
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        finishes = {
+            "0": {
+                "label": "Non-foil",
+                "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=100",
+            },
+            "1": {
+                "label": "Surge foil",
+                "cardmarketUrl": "https://www.cardmarket.com/en/Magic/Products?idProduct=101",
+            },
+        }
+        links = cardmarket_links_for_finishes(row, finishes)
+        self.assertEqual(len(links), 2)
+        self.assertEqual(links[0]["label"], "Non-foil")
+        self.assertEqual(links[1]["label"], "Surge foil")
+        self.assertIn("100", links[0]["url"])
+        self.assertIn("101", links[1]["url"])
+
+    def test_cardmarket_links_collapses_shared_product(self):
+        shared = "https://www.cardmarket.com/en/Magic/Products?idProduct=200"
+        finishes = {
+            "0": {"label": "Non-foil", "cardmarketUrl": shared},
+            "1": {"label": "Foil", "cardmarketUrl": shared},
+        }
+        links = cardmarket_links_for_finishes({}, finishes)
+        self.assertEqual(len(links), 1)
+        self.assertEqual(links[0]["label"], "Non-foil")
+
+    def test_trc_surge_foil_does_not_pair_to_neighbor_foil_product(self):
+        # Without a metacard catalog, Sol Ring must not inherit Stonespeaker's foil.
+        guide = {
+            919617: {"trend": 0.84, "trend-foil": 0},
+            919618: {"trend": 0.4, "trend-foil": 0},
+            919619: {"trend": 0, "trend-foil": 1.4},
+        }
+        self.assertIsNone(find_paired_product_id(919617, guide, FINISH_FOIL))
+        self.assertIsNone(resolve_foil_product_id(919617, guide, catalog=ProductCatalogIndex(
+            by_id={}, by_metacard={}, foil_only_expansions=frozenset(),
+        )))
+        row = {
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=919617",
+            "cardmarket_url_foil": None,
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        with unittest.mock.patch(
+            "util.cardmarket_catalog.load_product_catalog_index",
+            return_value=ProductCatalogIndex(
+                by_id={}, by_metacard={}, foil_only_expansions=frozenset(),
+            ),
+        ):
+            self.assertIsNone(cardmarket_url_for_finish(row, FINISH_FOIL, guide))
+
+    def test_trc_metacard_links_surge_foil_sibling(self):
+        guide = {
+            919616: {"trend": 0, "trend-foil": 2.7},
+            919617: {"trend": 0.84, "trend-foil": 0},
+            919619: {"trend": 0, "trend-foil": 1.4},
+        }
+        sol_nonfoil = CatalogProduct(919617, "Sol Ring", 6661, 5359)
+        sol_surge = CatalogProduct(919616, "Sol Ring", 6934, 5359)
+        decoy = CatalogProduct(919619, "Stonespeaker Crystal", 6934, 408609)
+        catalog = ProductCatalogIndex(
+            by_id={
+                919617: sol_nonfoil,
+                919616: sol_surge,
+                919619: decoy,
+            },
+            by_metacard={
+                5359: (sol_surge, sol_nonfoil),
+                408609: (decoy,),
+            },
+            foil_only_expansions=frozenset({6934}),
+        )
+        self.assertEqual(resolve_foil_product_id(919617, guide, catalog=catalog), 919616)
+        row = {
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=919617",
+            "cardmarket_url_foil": None,
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        with unittest.mock.patch(
+            "util.cardmarket_catalog.load_product_catalog_index",
+            return_value=catalog,
+        ):
+            url = cardmarket_url_for_finish(row, FINISH_FOIL, guide)
+            self.assertIn("919616", url or "")
+            nonfoil, foil = normalize_cardmarket_url_columns(
+                "https://www.cardmarket.com/en/Magic/Products?idProduct=919617",
+                None,
+                guide,
+                has_nonfoil=1,
+                has_foil=1,
+            )
+        self.assertIn("919617", nonfoil or "")
+        self.assertIn("919616", foil or "")
+
+    def test_trc_adjacent_foil_only_neighbor_is_not_invented(self):
+        # Skullclamp TRC #498: +1 foil-only is a different card without metacard link.
+        guide = {
+            919613: {"trend": 5.26, "trend-foil": 0},
+            919614: {"trend": 0, "trend-foil": 7.8},
+        }
+        skull = CatalogProduct(919613, "Skullclamp", 6661, 5263)
+        catalog = ProductCatalogIndex(
+            by_id={919613: skull},
+            by_metacard={5263: (skull,)},
+            foil_only_expansions=frozenset({6934}),
+        )
+        row = {
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=919613",
+            "cardmarket_url_foil": None,
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        with unittest.mock.patch(
+            "util.cardmarket_catalog.load_product_catalog_index",
+            return_value=catalog,
+        ):
+            self.assertIsNone(cardmarket_url_for_finish(row, FINISH_FOIL, guide))
+        self.assertIsNone(find_paired_product_id(919613, guide, FINISH_FOIL))
+
     def test_find_paired_product_id_for_ltr_nazgul(self):
         guide = {
             738284: {"trend": 44.23, "trend-foil": 0},
             738285: {"trend": 0, "trend-foil": 73.42},
         }
         self.assertEqual(find_paired_product_id(738285, guide, FINISH_NONFOIL), 738284)
-        self.assertEqual(find_paired_product_id(738284, guide, FINISH_FOIL), 738285)
+        # Default foil lookup does not invent from neighbors (surge-foil sets).
+        self.assertIsNone(find_paired_product_id(738284, guide, FINISH_FOIL))
+        self.assertEqual(
+            find_paired_product_id(
+                738284, guide, FINISH_FOIL, allow_neighbor_search=True,
+            ),
+            738285,
+        )
 
     def test_find_paired_product_id_for_expensive_adjacent_one_ring(self):
         # LTR #697: foil 738253 must pair to nonfoil 738252 (~€291), not Coat 738250.
@@ -139,7 +284,13 @@ class CardmarketUrlTests(unittest.TestCase):
             738253: {"trend": 0, "trend-foil": 609.76},
         }
         self.assertEqual(find_paired_product_id(738253, guide, FINISH_NONFOIL), 738252)
-        self.assertEqual(find_paired_product_id(738252, guide, FINISH_FOIL), 738253)
+        self.assertIsNone(find_paired_product_id(738252, guide, FINISH_FOIL))
+        self.assertEqual(
+            find_paired_product_id(
+                738252, guide, FINISH_FOIL, allow_neighbor_search=True,
+            ),
+            738253,
+        )
 
     def test_normalize_pairs_expensive_adjacent_one_ring_nonfoil(self):
         guide = {
@@ -179,7 +330,13 @@ class CardmarketUrlTests(unittest.TestCase):
             737816: {"trend": 0, "trend-foil": 1.72},
         }
         self.assertEqual(find_paired_product_id(737816, guide, FINISH_NONFOIL), 737814)
-        self.assertEqual(find_paired_product_id(737814, guide, FINISH_FOIL), 737816)
+        self.assertIsNone(find_paired_product_id(737814, guide, FINISH_FOIL))
+        self.assertEqual(
+            find_paired_product_id(
+                737814, guide, FINISH_FOIL, allow_neighbor_search=True,
+            ),
+            737816,
+        )
 
     def test_normalize_backfills_nonfoil_url_from_sparse_foil_only(self):
         guide = {
@@ -201,21 +358,32 @@ class CardmarketUrlTests(unittest.TestCase):
             737839: {"trend": 0.2, "trend-foil": 0},
             737840: {"trend": 0, "trend-foil": 0.32},
         }
-        self.assertEqual(find_paired_product_id(737839, guide, FINISH_FOIL), 737840)
+        self.assertEqual(
+            find_paired_product_id(
+                737839, guide, FINISH_FOIL, allow_neighbor_search=True,
+            ),
+            737840,
+        )
         self.assertEqual(find_paired_product_id(737840, guide, FINISH_NONFOIL), 737839)
 
-    def test_normalize_backfills_missing_foil_url_from_nonfoil(self):
+    def test_normalize_does_not_invent_adjacent_foil_url_from_nonfoil(self):
+        # Prefer missing foil over a guessed neighbor (TRC/TRK surge-foil hazard).
         guide = {
             737839: {"trend": 0.2, "trend-foil": 0},
             737840: {"trend": 0, "trend-foil": 0.32},
         }
-        nonfoil, foil = normalize_cardmarket_url_columns(
-            "https://www.cardmarket.com/en/Magic/Products?idProduct=737839",
-            None,
-            guide,
-        )
+        empty = ProductCatalogIndex(by_id={}, by_metacard={}, foil_only_expansions=frozenset())
+        with unittest.mock.patch(
+            "util.cardmarket_catalog.load_product_catalog_index",
+            return_value=empty,
+        ):
+            nonfoil, foil = normalize_cardmarket_url_columns(
+                "https://www.cardmarket.com/en/Magic/Products?idProduct=737839",
+                None,
+                guide,
+            )
         self.assertIn("737839", nonfoil or "")
-        self.assertIn("737840", foil or "")
+        self.assertIsNone(foil)
 
     def test_normalize_moves_foil_only_url_to_foil_column(self):
         guide = {

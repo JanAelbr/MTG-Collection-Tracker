@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS cards (
     has_nonfoil INTEGER,
     has_foil INTEGER,
     has_etched INTEGER,
+    is_surge_foil INTEGER,
     image_uri TEXT,
     image_uri_back TEXT,
     cardmarket_url TEXT,

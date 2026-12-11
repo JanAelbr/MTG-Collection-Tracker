@@ -9,7 +9,7 @@ import CardVariantGallery from "../components/CardVariantGallery.vue";
 import CardDetailOwnershipPanel from "../components/CardDetailOwnershipPanel.vue";
 import CardmarketIcon from "../components/CardmarketIcon.vue";
 import ScryfallIcon from "../components/ScryfallIcon.vue";
-import { displayCardmarketUrl } from "../utils/cardmarketUrl";
+import { cardmarketLinkCaption, cardmarketLinksForCard } from "../utils/cardmarketUrl";
 import { formatEuro } from "../utils/format";
 import { priceStrategyDescription } from "../utils/priceStrategies";
 import {
@@ -17,6 +17,7 @@ import {
   FINISH_FOIL,
   FINISH_NONFOIL,
   canManageFinish,
+  cardFinishLabel,
   catalogDeniesFinish,
   isFinishOwnedOnCard,
   normalizeFinish,
@@ -69,7 +70,7 @@ const showEtchedGuidePrices = computed(() =>
   card.value?.guidePriceMatrix?.rows?.some((row) => row.etched != null),
 );
 
-const cardmarketLinkUrl = computed(() => displayCardmarketUrl(card.value?.cardmarketUrl));
+const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
 
 const scryfallCardLinkUrl = computed(() => {
   if (!card.value) {
@@ -545,7 +546,7 @@ onUnmounted(() => {
                 <tr>
                   <th>Strategy</th>
                   <th v-if="showNonfoilGuidePrices">Non-foil</th>
-                  <th v-if="showFoilGuidePrices">Foil</th>
+                  <th v-if="showFoilGuidePrices">{{ cardFinishLabel(card, FINISH_FOIL) }}</th>
                   <th v-if="showEtchedGuidePrices">Etched</th>
                 </tr>
               </thead>
@@ -572,14 +573,15 @@ onUnmounted(() => {
           </div>
           <div class="card-detail-external-links">
             <a
-              v-if="cardmarketLinkUrl"
-              :href="cardmarketLinkUrl"
+              v-for="link in cardmarketLinks"
+              :key="`${link.finish}-${link.url}`"
+              :href="link.url"
               class="card-detail-external-link card-detail-cardmarket-link"
               target="_blank"
               rel="noopener noreferrer"
             >
               <CardmarketIcon class="card-detail-external-icon" :size="16" />
-              <span>View on Cardmarket</span>
+              <span>{{ cardmarketLinkCaption(link, { multiple: cardmarketLinks.length > 1 }) }}</span>
             </a>
             <a
               v-if="scryfallCardLinkUrl"

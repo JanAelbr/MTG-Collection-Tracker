@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { api } from "../api";
+import { api, peekCachedGet } from "../api";
 import LoadingIndicator from "../components/LoadingIndicator.vue";
 import SellListingsTable from "../components/SellListingsTable.vue";
 import { confirmDialog } from "../composables/confirmDialog";
@@ -10,13 +10,22 @@ import { cardMatchesSearchQuery } from "../utils/collectionFilters";
 import { formatEuro } from "../utils/format";
 import { valueForStrategy } from "../utils/priceStrategies";
 
+const listedCache = peekCachedGet("/sales/listed");
+const soldCache = peekCachedGet("/sales/sold");
+
 const tab = ref("listed");
-const loading = ref(true);
+const loading = ref(!(listedCache && soldCache));
 const error = ref("");
-const listed = ref([]);
-const sold = ref([]);
-const listedTotals = ref({ totalAsking: 0, totalListings: 0 });
-const soldTotals = ref({ totalSales: 0, totalListings: 0 });
+const listed = ref(listedCache?.cards || []);
+const sold = ref(soldCache?.cards || []);
+const listedTotals = ref({
+  totalAsking: listedCache?.totalAsking || 0,
+  totalListings: listedCache?.totalListings || 0,
+});
+const soldTotals = ref({
+  totalSales: soldCache?.totalSales || 0,
+  totalListings: soldCache?.totalListings || 0,
+});
 const busyId = ref(null);
 
 const sellDialog = ref(null);
@@ -293,25 +302,37 @@ function toggleSort(field) {
   sortDir.value = defaultSortDir(field);
 }
 
+function applySales(listedPayload, soldPayload) {
+  listed.value = listedPayload.cards || [];
+  listedTotals.value = {
+    totalAsking: listedPayload.totalAsking || 0,
+    totalListings: listedPayload.totalListings || 0,
+  };
+  sold.value = soldPayload.cards || [];
+  soldTotals.value = {
+    totalSales: soldPayload.totalSales || 0,
+    totalListings: soldPayload.totalListings || 0,
+  };
+}
+
 async function load() {
-  loading.value = true;
+  const listedPayload = peekCachedGet("/sales/listed");
+  const soldPayload = peekCachedGet("/sales/sold");
+  if (listedPayload && soldPayload) {
+    applySales(listedPayload, soldPayload);
+    loading.value = false;
+    fetchPricingSettings();
+    return;
+  }
+  loading.value = !listed.value.length && !sold.value.length;
   error.value = "";
   try {
-    const [listedPayload, soldPayload] = await Promise.all([
+    const [nextListed, nextSold] = await Promise.all([
       api.getSalesListed(),
       api.getSalesSold(),
       fetchPricingSettings(),
     ]);
-    listed.value = listedPayload.cards || [];
-    listedTotals.value = {
-      totalAsking: listedPayload.totalAsking || 0,
-      totalListings: listedPayload.totalListings || 0,
-    };
-    sold.value = soldPayload.cards || [];
-    soldTotals.value = {
-      totalSales: soldPayload.totalSales || 0,
-      totalListings: soldPayload.totalListings || 0,
-    };
+    applySales(nextListed, nextSold);
   } catch (err) {
     error.value = err?.message || "Failed to load sales";
   } finally {

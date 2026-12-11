@@ -21,7 +21,7 @@ import {
   appendLiveHistoryPoint,
   formatHistoryPlotValue,
   HISTORY_METRIC_CHANGE,
-  seriesPlotAmount,
+  seriesPlotAmounts,
 } from "../utils/breakdownHistory";
 
 const props = defineProps({
@@ -209,12 +209,43 @@ const usesHistoryView = computed(() => (
   Boolean(historyView.value) && plotPoints.value.length >= 2 && isValuePrimary.value
 ));
 
-function rowPlotAmount(row) {
+const rawSetBreakdownRows = computed(() => {
+  if (!showSetBreakdown.value || !props.stats) {
+    return [];
+  }
+  return props.stats.setBreakdown?.length
+    ? props.stats.setBreakdown
+    : aggregateArtStylesBySet(props.stats.artStyles || []);
+});
+
+const rawArtStyleRows = computed(() => {
+  if (showSetBreakdown.value || !props.stats?.artStyles?.length) {
+    return [];
+  }
+  return props.stats.artStyles;
+});
+
+const plotAmountBySeriesId = computed(() => {
+  const rows = showSetBreakdown.value ? rawSetBreakdownRows.value : rawArtStyleRows.value;
   if (!usesHistoryView.value) {
-    return Number(row?.current) || 0;
+    const amounts = new Map();
+    for (const row of rows) {
+      amounts.set(rowSeriesId(row), Number(row?.current) || 0);
+    }
+    return amounts;
   }
   const source = showSetBreakdown.value ? "set" : "artStyle";
-  return seriesPlotAmount(plotPoints.value, source, rowSeriesId(row), historyView.value);
+  return seriesPlotAmounts(
+    plotPoints.value,
+    source,
+    rows.map((row) => rowSeriesId(row)),
+    historyView.value,
+  );
+});
+
+function rowPlotAmount(row) {
+  const amount = plotAmountBySeriesId.value.get(rowSeriesId(row));
+  return amount == null ? (Number(row?.current) || 0) : amount;
 }
 
 function formatValuePrimaryLabel(row) {
@@ -241,15 +272,7 @@ function sortBreakdownRows(rows) {
 
 const SET_BREAKDOWN_PREVIEW_COUNT = 5;
 
-const setBreakdownRows = computed(() => {
-  if (!showSetBreakdown.value || !props.stats) {
-    return [];
-  }
-  const rows = props.stats.setBreakdown?.length
-    ? props.stats.setBreakdown
-    : aggregateArtStylesBySet(props.stats.artStyles || []);
-  return sortBreakdownRows(rows);
-});
+const setBreakdownRows = computed(() => sortBreakdownRows(rawSetBreakdownRows.value));
 
 const setBreakdownExpanded = ref(false);
 
@@ -271,12 +294,7 @@ const hiddenSetBreakdownCount = computed(() => (
   Math.max(0, setBreakdownRows.value.length - SET_BREAKDOWN_PREVIEW_COUNT)
 ));
 
-const artStyleRows = computed(() => {
-  if (showSetBreakdown.value || !props.stats?.artStyles?.length) {
-    return [];
-  }
-  return sortBreakdownRows(props.stats.artStyles);
-});
+const artStyleRows = computed(() => sortBreakdownRows(rawArtStyleRows.value));
 
 const maxBreakdownValue = computed(() => {
   const rows = showSetBreakdown.value ? setBreakdownRows.value : artStyleRows.value;

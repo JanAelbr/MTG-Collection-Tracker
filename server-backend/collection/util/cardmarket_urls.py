@@ -140,6 +140,28 @@ def _find_split_block_foil_product(product_id: int, guide: dict[int, dict]) -> i
     return None
 
 
+def resolve_foil_product_id(
+    product_id: int | None,
+    guide: dict[int, dict],
+    *,
+    catalog=None,
+) -> int | None:
+    """Resolve a foil product from a nonfoil-linked id.
+
+    Prefer same-metacard foil siblings from the Cardmarket product list (surge
+    foil expansions). Fall back to the LTC-style +20 split block only. Never
+    invent foil from nearby unrelated product IDs.
+    """
+    if product_id is None:
+        return None
+    from util.cardmarket_catalog import find_metacard_foil_product
+
+    sibling = find_metacard_foil_product(int(product_id), guide, catalog)
+    if sibling is not None:
+        return sibling
+    return _find_split_block_foil_product(int(product_id), guide)
+
+
 def _find_split_block_nonfoil_product(product_id: int, guide: dict[int, dict]) -> int | None:
     source = guide.get(product_id)
     if not source or not _entry_is_foil_only(source):
@@ -244,33 +266,51 @@ def find_paired_product_id(
     product_id: int,
     guide: dict[int, dict],
     target_finish: int,
+    *,
+    allow_neighbor_search: bool | None = None,
 ) -> int | None:
+    """Find a same-card product for the opposite finish.
+
+    Neighbor ±1..7 search is safe when recovering nonfoil from a foil-only
+    product. The reverse is not: nonfoil-only products in surge-foil sets
+    (TRC/TRK collector printings) sit next to unrelated foil-only products, so
+    inventing a foil URL from nearby IDs misprices cards. Foil invention
+    therefore defaults to the LTC-style +20 split block only.
+
+    Pass ``allow_neighbor_search=True`` only for callers that already know the
+    layout is a true adjacent finish pair (e.g. etched-only recovery).
+    """
     want = "foil" if normalize_finish(target_finish) == FINISH_FOIL else "nonfoil"
-    # Search forward first when resolving foil (+1, +2, …) and backward for nonfoil
-    # so sparse guides do not pair with the previous card's opposite finish (LTR scroll).
-    if want == "foil":
-        delta_order = [
-            *range(1, MAX_PAIR_SEARCH_DISTANCE + 1),
-            *range(-1, -MAX_PAIR_SEARCH_DISTANCE - 1, -1),
-        ]
-    else:
-        delta_order = [
-            *range(-1, -MAX_PAIR_SEARCH_DISTANCE - 1, -1),
-            *range(1, MAX_PAIR_SEARCH_DISTANCE + 1),
-        ]
-    for delta in delta_order:
-        neighbor_id = product_id + delta
-        entry = guide.get(neighbor_id)
-        if not entry:
-            continue
-        if guide_entry_finish_bias(entry) == want:
-            if want == "nonfoil" and not _accept_paired_nonfoil_product(
-                neighbor_id,
-                guide,
-                pair_distance=delta,
-            ):
+    if allow_neighbor_search is None:
+        allow_neighbor_search = want == "nonfoil"
+
+    if allow_neighbor_search:
+        # Search forward first when resolving foil (+1, +2, …) and backward for
+        # nonfoil so sparse guides do not pair with the previous card's opposite
+        # finish (LTR scroll).
+        if want == "foil":
+            delta_order = [
+                *range(1, MAX_PAIR_SEARCH_DISTANCE + 1),
+                *range(-1, -MAX_PAIR_SEARCH_DISTANCE - 1, -1),
+            ]
+        else:
+            delta_order = [
+                *range(-1, -MAX_PAIR_SEARCH_DISTANCE - 1, -1),
+                *range(1, MAX_PAIR_SEARCH_DISTANCE + 1),
+            ]
+        for delta in delta_order:
+            neighbor_id = product_id + delta
+            entry = guide.get(neighbor_id)
+            if not entry:
                 continue
-            return neighbor_id
+            if guide_entry_finish_bias(entry) == want:
+                if want == "nonfoil" and not _accept_paired_nonfoil_product(
+                    neighbor_id,
+                    guide,
+                    pair_distance=delta,
+                ):
+                    continue
+                return neighbor_id
     if want == "foil":
         return _find_split_block_foil_product(product_id, guide)
     paired = _find_split_block_nonfoil_product(product_id, guide)
@@ -331,7 +371,7 @@ def normalize_cardmarket_url_columns(
                 paired = find_paired_product_id(product_id, guide, FINISH_NONFOIL)
                 nonfoil_url = build_product_url(paired) if paired is not None else None
             elif bias == "nonfoil":
-                paired = find_paired_product_id(product_id, guide, FINISH_FOIL)
+                paired = resolve_foil_product_id(product_id, guide)
                 if paired is not None:
                     foil_url = build_product_url(paired)
             elif bias == "both":
@@ -343,7 +383,7 @@ def normalize_cardmarket_url_columns(
             bias = guide_entry_finish_bias(guide.get(product_id))
             if bias == "nonfoil":
                 nonfoil_url = foil_url
-                paired = find_paired_product_id(product_id, guide, FINISH_FOIL)
+                paired = resolve_foil_product_id(product_id, guide)
                 foil_url = build_product_url(paired) if paired else None
             elif bias == "foil":
                 paired = find_paired_product_id(product_id, guide, FINISH_NONFOIL)
@@ -358,6 +398,13 @@ def normalize_cardmarket_url_columns(
             foil_url,
             guide,
         )
+        # Nonfoil column may still need a metacard foil sibling.
+        if nonfoil_url and not foil_url:
+            product_id = parse_id_product(nonfoil_url)
+            if product_id is not None and guide_entry_finish_bias(guide.get(product_id)) == "nonfoil":
+                paired = resolve_foil_product_id(product_id, guide)
+                if paired is not None:
+                    foil_url = build_product_url(paired)
 
     return _apply_finish_flag_url_constraints(
         nonfoil_url,
@@ -410,6 +457,45 @@ def _apply_finish_flag_url_constraints(
     return nonfoil_url, foil_url
 
 
+def cardmarket_links_for_finishes(
+    row,
+    finishes: dict,
+    guide: dict[int, dict] | None = None,
+) -> list[dict]:
+    """Distinct Cardmarket product links for available finishes.
+
+    When nonfoil and foil (or etched) resolve to different idProducts, each is
+    returned once with its finish label. Shared products collapse to one link.
+    """
+    seen: set[int | str] = set()
+    links: list[dict] = []
+    for finish_id in (FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED):
+        finish_info = finishes.get(str(finish_id)) or finishes.get(finish_id)
+        if not finish_info:
+            continue
+        raw_url = finish_info.get("cardmarketUrl")
+        url = coerce_cardmarket_url(raw_url) if raw_url else None
+        if not url:
+            url = cardmarket_url_for_finish(row, finish_id, guide)
+        url = coerce_cardmarket_url(url)
+        if not url:
+            continue
+        product_id = parse_id_product(url)
+        dedupe_key: int | str = product_id if product_id is not None else url
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        links.append(
+            {
+                "finish": finish_id,
+                "label": finish_info.get("label")
+                or ("Foil" if finish_id == FINISH_FOIL else "Non-foil" if finish_id == FINISH_NONFOIL else "Etched"),
+                "url": url,
+            }
+        )
+    return links
+
+
 def cardmarket_url_for_finish(
     row,
     finish: int,
@@ -440,7 +526,12 @@ def cardmarket_url_for_finish(
         if is_etched_only_print(row) and nonfoil_url and guide:
             product_id = parse_id_product(nonfoil_url)
             if product_id is not None:
-                paired = find_paired_product_id(product_id, guide, FINISH_FOIL)
+                paired = find_paired_product_id(
+                    product_id,
+                    guide,
+                    FINISH_FOIL,
+                    allow_neighbor_search=True,
+                )
                 if paired is not None:
                     return build_product_url(paired)
         return nonfoil_url
@@ -449,16 +540,35 @@ def cardmarket_url_for_finish(
         if has_foil is False and has_etched is not True:
             return None
         if foil_url:
+            if guide:
+                foil_id = parse_id_product(foil_url)
+                foil_bias = guide_entry_finish_bias(guide.get(foil_id)) if foil_id else "unknown"
+                if foil_bias in {"foil", "both"}:
+                    return foil_url
+                if foil_bias == "nonfoil" and foil_id is not None:
+                    paired = resolve_foil_product_id(foil_id, guide)
+                    if paired is not None:
+                        return build_product_url(paired)
+                    return None
+                # Unknown / missing guide entry — keep the stored foil column URL.
+                return foil_url
             return foil_url
         if nonfoil_url and guide:
             product_id = parse_id_product(nonfoil_url)
             if product_id is not None:
                 bias = guide_entry_finish_bias(guide.get(product_id))
+                if bias == "both":
+                    return nonfoil_url
                 if bias == "nonfoil":
-                    paired = find_paired_product_id(product_id, guide, FINISH_FOIL)
+                    paired = resolve_foil_product_id(product_id, guide)
                     if paired is not None:
                         return build_product_url(paired)
-        return nonfoil_url
+                    return None
+                if bias == "foil":
+                    return nonfoil_url
+            return None
+        # Without a guide, only trust an explicit foil URL (handled above).
+        return None
 
     if has_nonfoil is False:
         return None
@@ -546,6 +656,18 @@ def merge_cardmarket_urls(
             nonfoil_url = None
         elif nonfoil_url and foil_url:
             nonfoil_url = None
+    # Scryfall often links surge dual-finish prints to the nonfoil CM product only.
+    # Fill foil from the same-metacard foil sibling when available.
+    if has_foil and nonfoil_url:
+        nonfoil_id = parse_id_product(nonfoil_url)
+        foil_id = parse_id_product(foil_url)
+        need_foil = foil_id is None or (
+            foil_id is not None and not _entry_has_foil_prices(guide.get(foil_id))
+        )
+        if need_foil and nonfoil_id is not None:
+            paired = resolve_foil_product_id(nonfoil_id, guide)
+            if paired is not None:
+                foil_url = build_product_url(paired)
     return nonfoil_url, foil_url
 
 

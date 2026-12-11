@@ -13,6 +13,7 @@ CARD_COLUMNS = {
     "has_nonfoil": "INTEGER",
     "has_foil": "INTEGER",
     "has_etched": "INTEGER",
+    "is_surge_foil": "INTEGER",
     "market_value_etched": "REAL",
     "colors": "TEXT",
     "type_line": "TEXT",

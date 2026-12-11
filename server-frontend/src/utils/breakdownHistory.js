@@ -175,19 +175,49 @@ export function collectSeriesMeta(points = [], source) {
   return [...map.values()];
 }
 
-export function seriesRawValues(points = [], source, seriesId) {
+/** One id → row map per history point. Later lookups stay O(1) instead of scanning every series. */
+export function indexPointMixes(points = [], source) {
   return (points || []).map((point) => {
-    const row = pointMix(point, source).find((item) => item.id === seriesId);
-    return seriesValue(row);
+    const byId = new Map();
+    for (const row of pointMix(point, source)) {
+      const id = String(row?.id || "");
+      if (id && !byId.has(id)) {
+        byId.set(id, row);
+      }
+    }
+    return byId;
   });
 }
 
-export function seriesPlotAmount(points, source, seriesId, view) {
-  const values = rebaseSeriesValues(seriesRawValues(points, source, seriesId), view);
-  if (!values.length) {
-    return 0;
+function rawValuesFromIndexes(indexes, seriesId) {
+  const id = String(seriesId || "");
+  return indexes.map((byId) => seriesValue(byId.get(id)));
+}
+
+function plotAmountsFromIndexes(indexes, seriesIds, view) {
+  const amounts = new Map();
+  for (const seriesId of seriesIds) {
+    const id = String(seriesId || "");
+    if (amounts.has(id)) {
+      continue;
+    }
+    const values = rebaseSeriesValues(rawValuesFromIndexes(indexes, id), view);
+    amounts.set(id, values.length ? values[values.length - 1] : 0);
   }
-  return values[values.length - 1];
+  return amounts;
+}
+
+export function seriesRawValues(points = [], source, seriesId) {
+  return rawValuesFromIndexes(indexPointMixes(points, source), seriesId);
+}
+
+export function seriesPlotAmounts(points, source, seriesIds, view) {
+  return plotAmountsFromIndexes(indexPointMixes(points, source), seriesIds, view);
+}
+
+export function seriesPlotAmount(points, source, seriesId, view) {
+  const amounts = seriesPlotAmounts(points, source, [seriesId], view);
+  return amounts.get(String(seriesId || "")) ?? 0;
 }
 
 export function groupArtStyleSeriesOptions(points = [], view) {
@@ -238,10 +268,12 @@ export function groupArtStyleSeriesOptions(points = [], view) {
 }
 
 export function seriesPickerOptions(points, source, view) {
-  const named = collectSeriesMeta(points, source)
+  const metas = collectSeriesMeta(points, source);
+  const amounts = seriesPlotAmounts(points, source, metas.map((item) => item.id), view);
+  const named = metas
     .map((item) => ({
       ...item,
-      value: seriesPlotAmount(points, source, item.id, view),
+      value: amounts.get(String(item.id)) ?? 0,
     }))
     .sort((left, right) => {
       const delta = right.value - left.value;
@@ -320,6 +352,8 @@ export function buildHistoryChartView(
   }
 
   const metas = collectSeriesMeta(points, source);
+  const indexes = indexPointMixes(points, source);
+  const amounts = plotAmountsFromIndexes(indexes, metas.map((item) => item.id), view);
   let selected;
   if (series && series !== HISTORY_TOP_SERIES && metas.some((item) => item.id === series)) {
     selected = metas.filter((item) => item.id === series);
@@ -327,8 +361,7 @@ export function buildHistoryChartView(
     selected = metas
       .slice()
       .sort((left, right) => {
-        const delta = seriesPlotAmount(points, source, right.id, view)
-          - seriesPlotAmount(points, source, left.id, view);
+        const delta = (amounts.get(String(right.id)) ?? 0) - (amounts.get(String(left.id)) ?? 0);
         return delta || left.label.localeCompare(right.label);
       })
       .slice(0, topN);
@@ -337,20 +370,17 @@ export function buildHistoryChartView(
   return {
     dates,
     ...view,
-    series: withPlotValues(selected.map((meta) => ({
-      id: meta.id,
-      label: source === "artStyle"
-        ? formatArtStyleSeriesLabel(meta.id, meta.label)
-        : meta.label,
-      values: points.map((point) => {
-        const row = pointMix(point, source).find((item) => item.id === meta.id);
-        return seriesValue(row);
-      }),
-      copies: points.map((point) => {
-        const row = pointMix(point, source).find((item) => item.id === meta.id);
-        return Number(row?.copies) || 0;
-      }),
-    })), view),
+    series: withPlotValues(selected.map((meta) => {
+      const id = String(meta.id);
+      return {
+        id: meta.id,
+        label: source === "artStyle"
+          ? formatArtStyleSeriesLabel(meta.id, meta.label)
+          : meta.label,
+        values: indexes.map((byId) => seriesValue(byId.get(id))),
+        copies: indexes.map((byId) => Number(byId.get(id)?.copies) || 0),
+      };
+    }), view),
   };
 }
 

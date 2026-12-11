@@ -5,7 +5,8 @@ import {
   FINISH_FOIL,
   FINISH_NONFOIL,
   cardFinish,
-  finishLabel,
+  cardFinishLabel,
+  cardIsSurgeFoil,
 } from "../utils/finishes";
 
 const props = defineProps({
@@ -29,7 +30,10 @@ const resolvedFinish = computed(() => {
 const show = computed(() => resolvedFinish.value !== FINISH_NONFOIL);
 const isFoil = computed(() => resolvedFinish.value === FINISH_FOIL);
 const isEtched = computed(() => resolvedFinish.value === FINISH_ETCHED);
-const label = computed(() => finishLabel(resolvedFinish.value));
+const isSurgeFoil = computed(
+  () => isFoil.value && cardIsSurgeFoil(props.card),
+);
+const label = computed(() => cardFinishLabel(props.card, resolvedFinish.value));
 </script>
 
 <template>
@@ -38,6 +42,7 @@ const label = computed(() => finishLabel(resolvedFinish.value));
     class="card-finish-badge"
     :class="[
       `is-finish-${resolvedFinish}`,
+      { 'is-surge-foil': isSurgeFoil },
       variant === 'overlay' ? 'card-finish-badge--overlay' : 'card-finish-badge--inline',
       { 'card-finish-badge--compact': compact },
     ]"
@@ -55,8 +60,8 @@ const label = computed(() => finishLabel(resolvedFinish.value));
         fill="currentColor"
       />
     </svg>
-    <span v-if="!compact || isEtched" class="card-finish-badge-label">
-      {{ isEtched ? "Etched" : "Foil" }}
+    <span v-if="!compact || isEtched || isSurgeFoil" class="card-finish-badge-label">
+      {{ label }}
     </span>
   </span>
 </template>

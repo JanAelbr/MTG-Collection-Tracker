@@ -1,13 +1,21 @@
+import { colorCombinationLabel } from "./deckCards.js";
+
 const GALLERY_COMMANDER_COUNT = 2;
 const GALLERY_TOP_CARD_COUNT = 4;
 
 export const HERO_TOP_CARD_COUNT = 5;
 export const GALLERY_SORT_KEY = "reportDeckGallerySort";
 export const DECK_CARDS_VIEW_KEY = "reportDeckCardsView";
+/** Marks that the table browser is the preferred default deck list. */
+export const DECK_CARDS_VIEW_TABLE_DEFAULT_KEY = "reportDeckCardsViewTableDefault";
+export const DECK_BROWSER_GROUP_KEY = "deckBrowserGroupBy";
+export const DECK_BROWSER_SORT_KEY = "deckBrowserSortBy";
 export const DECK_IMAGES_CARD_SCALE_KEY = "deckImagesCardScale";
 export const DECK_STACKS_CARD_SCALE_KEY = "deckStacksCardScale";
 export const DECK_CARD_SCALE_OPTIONS = [75, 100, 125, 150, 175, 200, 225, 250];
 export const DECK_COLOR_ORDER = ["W", "U", "B", "R", "G"];
+export const DECK_BROWSER_GROUP_OPTIONS = ["color", "none"];
+export const DECK_BROWSER_SORT_OPTIONS = ["color", "name", "value", "owned", "year"];
 
 export function getStoredGallerySort() {
   const stored = localStorage.getItem(GALLERY_SORT_KEY);
@@ -15,6 +23,12 @@ export function getStoredGallerySort() {
 }
 
 export function getStoredDeckCardsView() {
+  // One-time switch: the deck card list is now the full-page table browser.
+  if (localStorage.getItem(DECK_CARDS_VIEW_TABLE_DEFAULT_KEY) !== "1") {
+    localStorage.setItem(DECK_CARDS_VIEW_TABLE_DEFAULT_KEY, "1");
+    localStorage.setItem(DECK_CARDS_VIEW_KEY, "table");
+    return "table";
+  }
   const stored = localStorage.getItem(DECK_CARDS_VIEW_KEY);
   if (stored === "top" || stored === "power") {
     return "overview";
@@ -27,7 +41,7 @@ export function getStoredDeckCardsView() {
   ) {
     return stored;
   }
-  return "images";
+  return "table";
 }
 
 function normalizeDeckCardScale(value, fallback = 100) {
@@ -212,21 +226,131 @@ function deckGalleryColorGroup(identity) {
   return { key: colors.join(""), colors };
 }
 
-/** Favourites first, then mono → dual → triple… (WUBRG within each), colorless last. */
-export function sortDecksForGallery(decks, pages, _sortBy = "color") {
+function deckPageStats(deck, pages) {
+  return pages?.[String(deck?.id)] || {};
+}
+
+function deckSortName(deck) {
+  return String(deck?.name || deck?.label || "").trim();
+}
+
+function deckSortValue(deck, pages) {
+  const stats = deckPageStats(deck, pages);
+  const value = stats.ownedCurrent ?? stats.current;
+  return value == null || Number.isNaN(Number(value)) ? null : Number(value);
+}
+
+function deckSortOwnedRatio(deck, pages) {
+  const stats = deckPageStats(deck, pages);
+  const owned = Number(stats.ownedQty) || 0;
+  const size = Number(stats.deckSize) || 0;
+  if (size <= 0) {
+    return owned > 0 ? 1 : 0;
+  }
+  return owned / size;
+}
+
+function deckSortYear(deck) {
+  const year = Number(deck?.releaseYear);
+  return Number.isFinite(year) ? year : null;
+}
+
+function compareNullableNumbers(left, right, ascending = true) {
+  const leftMissing = left == null || Number.isNaN(Number(left));
+  const rightMissing = right == null || Number.isNaN(Number(right));
+  if (leftMissing && rightMissing) {
+    return 0;
+  }
+  if (leftMissing) {
+    return 1;
+  }
+  if (rightMissing) {
+    return -1;
+  }
+  const diff = Number(left) - Number(right);
+  return ascending ? diff : -diff;
+}
+
+export function getStoredDeckBrowserGroupBy() {
+  const stored = localStorage.getItem(DECK_BROWSER_GROUP_KEY);
+  return DECK_BROWSER_GROUP_OPTIONS.includes(stored) ? stored : "color";
+}
+
+export function setStoredDeckBrowserGroupBy(groupBy) {
+  const next = DECK_BROWSER_GROUP_OPTIONS.includes(groupBy) ? groupBy : "color";
+  localStorage.setItem(DECK_BROWSER_GROUP_KEY, next);
+  return next;
+}
+
+export function getStoredDeckBrowserSortBy() {
+  const stored = localStorage.getItem(DECK_BROWSER_SORT_KEY);
+  return DECK_BROWSER_SORT_OPTIONS.includes(stored) ? stored : "color";
+}
+
+export function setStoredDeckBrowserSortBy(sortBy) {
+  const next = DECK_BROWSER_SORT_OPTIONS.includes(sortBy) ? sortBy : "color";
+  localStorage.setItem(DECK_BROWSER_SORT_KEY, next);
+  return next;
+}
+
+/** Favourites first, then the selected sort (default: colour identity). */
+export function sortDecksForGallery(decks, pages, sortBy = "color") {
+  const mode = DECK_BROWSER_SORT_OPTIONS.includes(sortBy) ? sortBy : "color";
   return [...decks].sort((left, right) => {
     const leftFavorite = left?.favorite ? 0 : 1;
     const rightFavorite = right?.favorite ? 0 : 1;
     if (leftFavorite !== rightFavorite) {
       return leftFavorite - rightFavorite;
     }
-    const leftIdentity = deckColorIdentityFromPages(left, pages);
-    const rightIdentity = deckColorIdentityFromPages(right, pages);
-    const identityDiff = compareColorIdentities(leftIdentity, rightIdentity);
-    if (identityDiff !== 0) {
-      return identityDiff;
+
+    let primary = 0;
+    if (mode === "value") {
+      primary = compareNullableNumbers(
+        deckSortValue(left, pages),
+        deckSortValue(right, pages),
+        false,
+      );
+    } else if (mode === "owned") {
+      primary = compareNullableNumbers(
+        deckSortOwnedRatio(left, pages),
+        deckSortOwnedRatio(right, pages),
+        false,
+      );
+      if (primary === 0) {
+        primary = compareNullableNumbers(
+          Number(deckPageStats(left, pages).ownedQty) || 0,
+          Number(deckPageStats(right, pages).ownedQty) || 0,
+          false,
+        );
+      }
+    } else if (mode === "year") {
+      primary = compareNullableNumbers(deckSortYear(left), deckSortYear(right), false);
+    } else if (mode === "name") {
+      primary = deckSortName(left).localeCompare(deckSortName(right), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+    } else {
+      primary = compareColorIdentities(
+        deckColorIdentityFromPages(left, pages),
+        deckColorIdentityFromPages(right, pages),
+      );
     }
-    return String(left.name || "").localeCompare(String(right.name || ""));
+    if (primary !== 0) {
+      return primary;
+    }
+    if (mode !== "name") {
+      const nameDiff = deckSortName(left).localeCompare(deckSortName(right), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+      if (nameDiff !== 0) {
+        return nameDiff;
+      }
+    }
+    return String(left?.id || "").localeCompare(String(right?.id || ""), undefined, {
+      numeric: true,
+    });
   });
 }
 
@@ -249,6 +373,76 @@ export function filterDecksForGallery(decks, pages, query) {
     return decks;
   }
   return (decks || []).filter((deck) => deckSearchHaystack(deck, pages).includes(needle));
+}
+
+/** Route to a single deck's detail page. */
+export function deckDetailRoute(deckId, query = {}) {
+  return {
+    name: "deck-detail",
+    params: { deckId: String(deckId) },
+    ...(Object.keys(query || {}).length ? { query } : {}),
+  };
+}
+
+/**
+ * Vertical browser sections.
+ * groupBy "color" → favourites, then colour-identity groups with real combo names.
+ * groupBy "none" → one flat list (still favourites-first via sort).
+ */
+export function buildDeckBrowserSections(
+  decks,
+  pages,
+  query = "",
+  { groupBy = "color", sortBy = "color" } = {},
+) {
+  const sorted = filterDecksForGallery(
+    sortDecksForGallery(decks, pages, sortBy),
+    pages,
+    query,
+  );
+  const grouping = DECK_BROWSER_GROUP_OPTIONS.includes(groupBy) ? groupBy : "color";
+
+  if (grouping === "none") {
+    return sorted.length
+      ? [{
+          key: "all",
+          label: "All decks",
+          colors: null,
+          decks: sorted,
+        }]
+      : [];
+  }
+
+  const favorites = sorted.filter((deck) => Boolean(deck.favorite));
+  const others = sorted.filter((deck) => !deck.favorite);
+  const sections = [];
+
+  if (favorites.length) {
+    sections.push({
+      key: "favorites",
+      label: "Favourites",
+      colors: null,
+      decks: favorites,
+    });
+  }
+
+  let current = null;
+  for (const deck of others) {
+    const identity = deckColorIdentityFromPages(deck, pages);
+    const group = deckGalleryColorGroup(identity);
+    if (!current || current.key !== `color-${group.key}`) {
+      current = {
+        key: `color-${group.key}`,
+        label: colorCombinationLabel(group.key),
+        colors: group.colors,
+        decks: [],
+      };
+      sections.push(current);
+    }
+    current.decks.push(deck);
+  }
+
+  return sections;
 }
 
 /**

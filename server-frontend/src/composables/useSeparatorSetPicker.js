@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 
-import { api } from "../api";
+import { api, peekCachedGet } from "../api";
 import { setDisplayName, setShortName } from "../utils/format";
 import {
   applySetGalleryIconFallback,
@@ -103,10 +103,19 @@ function setMatchesQuery(set, query) {
   return haystack.includes(query);
 }
 
+function readPickerCaches() {
+  return {
+    tracked: peekCachedGet("/manager/sets"),
+    available: peekCachedGet("/manager/sets/available"),
+    locations: peekCachedGet("/storage/locations"),
+  };
+}
+
 export function useSeparatorSetPicker() {
-  const trackedSets = ref([]);
-  const availableSets = ref([]);
-  const storageLocations = ref([]);
+  const caches = readPickerCaches();
+  const trackedSets = ref(caches.tracked?.sets || []);
+  const availableSets = ref(caches.available?.sets || []);
+  const storageLocations = ref(caches.locations?.locations || []);
   const loading = ref(false);
   const loadError = ref("");
   const filterQuery = ref("");
@@ -367,7 +376,15 @@ export function useSeparatorSetPicker() {
   }
 
   async function loadPicker() {
-    loading.value = true;
+    const cached = readPickerCaches();
+    if (cached.tracked && cached.available && cached.locations) {
+      trackedSets.value = cached.tracked.sets || [];
+      availableSets.value = cached.available.sets || [];
+      storageLocations.value = cached.locations.locations || [];
+      loading.value = false;
+      return;
+    }
+    loading.value = !trackedSets.value.length && !availableSets.value.length;
     await Promise.all([loadTrackedSets(), loadAvailableSets(), loadStorageLocations()]);
     loading.value = false;
   }

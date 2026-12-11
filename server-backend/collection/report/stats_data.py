@@ -5,7 +5,7 @@ import pandas as pd
 from lib.db import connect_current
 from report.report_stats import load_catalog_art_counts, stats_scope
 from report.serialize_helpers import deck_card_display_name, str_or_empty
-from util.price_history import PriceSnapshotCache, load_price_snapshot_cache
+from util.price_history import PriceSnapshotCache
 
 
 from util.set_completion import count_completion_keys, count_completion_keys_by_rarity
@@ -139,7 +139,7 @@ def _compute_stats_from_owned(
     owned: pd.DataFrame,
     catalog_count: int,
     conn: sqlite3.Connection,
-    snapshot_cache: PriceSnapshotCache,
+    snapshot_cache: PriceSnapshotCache | None,
 ) -> dict:
     unknown = owned[owned["current_value"].isna()]
     invested = owned["purchase_value"].sum(min_count=1)
@@ -223,7 +223,7 @@ def _build_by_foil(
     catalog_df: pd.DataFrame,
     catalog_art_lookup: dict[tuple[str, str], int],
     conn: sqlite3.Connection,
-    snapshot_cache: PriceSnapshotCache,
+    snapshot_cache: PriceSnapshotCache | None,
 ) -> dict[str, dict]:
     if owned.empty:
         return {}
@@ -254,7 +254,7 @@ def _build_by_art_style(
     owned: pd.DataFrame,
     catalog_art_lookup: dict[tuple[str, str], int],
     conn: sqlite3.Connection,
-    snapshot_cache: PriceSnapshotCache,
+    snapshot_cache: PriceSnapshotCache | None,
 ) -> dict[str, dict]:
     if owned.empty:
         return {}
@@ -283,7 +283,7 @@ def compute_stats_page(
     catalog_df: pd.DataFrame,
     catalog_art_lookup: dict[tuple[str, str], int],
     conn: sqlite3.Connection,
-    snapshot_cache: PriceSnapshotCache,
+    snapshot_cache: PriceSnapshotCache | None = None,
     *,
     include_client_drilldowns: bool = True,
 ) -> dict:
@@ -344,7 +344,6 @@ def _load_stats_client_payload(
 ) -> dict:
     catalog_art_df = load_catalog_art_counts(conn)
     catalog_art_lookup = _build_catalog_art_lookup(catalog_art_df)
-    snapshot_cache = load_price_snapshot_cache(conn)
     page_payload = {
         page: compute_stats_page(
             page,
@@ -352,7 +351,6 @@ def _load_stats_client_payload(
             catalog_df,
             catalog_art_lookup,
             conn,
-            snapshot_cache,
         )
         for page in pages
     }

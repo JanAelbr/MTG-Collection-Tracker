@@ -1,17 +1,14 @@
 import { getActiveProfileId } from "./utils/profileSession.js";
 
-const DEFAULT_TTL_MS = 60_000;
+/** Kept until a mutation or server epoch clears it. Survives route changes. */
+const SESSION_TTL_MS = Number.POSITIVE_INFINITY;
+
+const DEFAULT_TTL_MS = SESSION_TTL_MS;
 
 const TTL_BY_PREFIX = [
+  ["/chat", 0],
   ["/meta", 30_000],
   ["/prices/sync/status", 0],
-  ["/settings", 60_000],
-  ["/stats/", 120_000],
-  ["/decks/", 120_000],
-  ["/reports/", 120_000],
-  ["/cards/", 120_000],
-  ["/storage/", 45_000],
-  ["/manager/", 45_000],
 ];
 
 const store = new Map();

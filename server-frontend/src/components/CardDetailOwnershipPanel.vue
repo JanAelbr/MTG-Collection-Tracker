@@ -19,7 +19,7 @@ import {
   FINISH_FOIL,
   FINISH_NONFOIL,
   canManageFinish,
-  finishLabel,
+  cardFinishLabel,
   normalizeFinish,
 } from "../utils/finishes";
 
@@ -52,7 +52,7 @@ const finishOptions = computed(() => {
     : [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED];
   return finishes.map((finish) => ({
     value: normalizeFinish(finish),
-    label: finishLabel(finish),
+    label: cardFinishLabel(props.card, finish),
   }));
 });
 
@@ -73,7 +73,7 @@ function isDeckInstance(instance) {
 
 function instanceFinishTitle(instance) {
   const sameFinish = instances.value.filter((row) => row.finish === instance.finish);
-  let label = instance.finishLabel || finishLabel(instance.finish);
+  let label = instance.finishLabel || cardFinishLabel(props.card, instance.finish);
   if (sameFinish.length > 1) {
     label = `${label} #${instance.finishIndex}`;
   }
@@ -139,8 +139,8 @@ function deckCardForMembership(membership) {
 
 function deckRoute(membership) {
   return {
-    name: "decks",
-    query: { deck: String(membership.deckId) },
+    name: "deck-detail",
+    params: { deckId: String(membership.deckId) },
   };
 }
 
@@ -675,7 +675,7 @@ onMounted(async () => {
                 {{ membership.deckName }}
               </RouterLink>
               <span class="card-detail-instance-deck-meta">
-                {{ finishLabel(membership.finish) }} · {{ membership.qty }}
+                {{ cardFinishLabel(card, membership.finish) }} · {{ membership.qty }}
               </span>
             </li>
           </ul>

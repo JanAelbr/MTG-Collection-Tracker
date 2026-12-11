@@ -224,6 +224,53 @@ class UpsertCardPreserveTests(unittest.TestCase):
         self.assertEqual(row[4], "Legendary Creature — Human Wizard")
         self.assertEqual(row[5], "creature")
 
+    def test_upsert_keeps_digital_print_that_is_already_in_a_deck(self):
+        self.conn.execute(
+            """
+            CREATE TABLE deck_cards (
+                set_code TEXT,
+                collector_number TEXT,
+                card_name TEXT
+            )
+            """
+        )
+        self.conn.execute(
+            """
+            INSERT INTO deck_cards (set_code, collector_number, card_name)
+            VALUES ('VMA', '192', 'Wheel of Fortune')
+            """
+        )
+        card = {
+            "collector_number": "192",
+            "name": "Wheel of Fortune",
+            "digital": True,
+            "games": ["mtgo"],
+            "finishes": ["nonfoil"],
+        }
+        upsert_card(
+            self.cursor,
+            "vma",
+            card,
+            "2026-11-19",
+            deck_numbers={"192"},
+        )
+        kept = self.conn.execute(
+            "SELECT name FROM cards WHERE set_code = 'VMA' AND collector_number = '192'"
+        ).fetchone()
+        self.assertEqual(kept[0], "Wheel of Fortune")
+
+        upsert_card(
+            self.cursor,
+            "vma",
+            {**card, "collector_number": "55", "name": "Academy Elite"},
+            "2026-11-19",
+            deck_numbers={"192"},
+        )
+        skipped = self.conn.execute(
+            "SELECT 1 FROM cards WHERE collector_number = '55'"
+        ).fetchone()
+        self.assertIsNone(skipped)
+
         price_rows = self.cursor.execute(
             """
             SELECT COUNT(*)

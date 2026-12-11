@@ -28,7 +28,7 @@ import {
   FINISH_ETCHED,
   FINISH_FOIL,
   FINISH_NONFOIL,
-  finishLabel,
+  cardFinishLabel,
   normalizeFinish,
 } from "../utils/finishes";
 import {
@@ -158,7 +158,7 @@ const finishRows = computed(() => {
     const copies = state?.copies ?? [];
     return {
       finish,
-      label: finishLabel(finish),
+      label: cardFinishLabel(props.card, finish),
       ownedCount,
       maxCopies,
       canAdd: ownedCount < maxCopies,

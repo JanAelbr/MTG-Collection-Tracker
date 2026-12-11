@@ -2,7 +2,7 @@
 import "../styles/stats.css";
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { api, isApiAbortError } from "../api";
+import { api, collectionStatsPath, isApiAbortError, peekCachedGet } from "../api";
 import CollectionStatsPanel from "../components/CollectionStatsPanel.vue";
 import ConfigurableBreakdownCharts from "../components/ConfigurableBreakdownCharts.vue";
 import { STATS_HISTORY_VIEW_KEY } from "../composables/historyView";
@@ -22,9 +22,16 @@ import {
   snapshotError,
 } from "../composables/storageBreakdownHistory";
 
+const COLLECTION_STATS_PARAMS = {
+  setCode: "All",
+  family: false,
+  foilFilter: "all",
+};
+const HISTORY_PATH = "/storage/breakdowns/history";
+
 const router = useRouter();
-const payload = ref(null);
-const history = ref({ points: [], hasArtStyles: false });
+const payload = ref(peekCachedGet(collectionStatsPath(COLLECTION_STATS_PARAMS)));
+const history = ref(peekCachedGet(HISTORY_PATH) || { points: [], hasArtStyles: false });
 const { loading, run } = useAsyncLoad();
 
 const hasSnapshots = computed(() => snapshotList.value.length > 0);
@@ -40,13 +47,14 @@ const updateSnapshotLabel = computed(() => {
 });
 
 async function loadStats() {
+  const cached = peekCachedGet(collectionStatsPath(COLLECTION_STATS_PARAMS));
+  if (cached) {
+    payload.value = cached;
+    return;
+  }
   try {
     await run(async () => {
-      payload.value = await api.getCollectionStats({
-        setCode: "All",
-        family: false,
-        foilFilter: "all",
-      });
+      payload.value = await api.getCollectionStats(COLLECTION_STATS_PARAMS);
     });
   } catch (error) {
     payload.value = null;
@@ -55,6 +63,11 @@ async function loadStats() {
 }
 
 async function loadHistory() {
+  const cached = peekCachedGet(HISTORY_PATH);
+  if (cached) {
+    history.value = cached;
+    return;
+  }
   try {
     history.value = await api.listStorageBreakdownHistory();
   } catch (error) {

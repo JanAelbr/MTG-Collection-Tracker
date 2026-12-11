@@ -5,8 +5,8 @@ from api.services.pricing_service import (
     STRATEGY_KEY_MAP,
     normalize_strategy,
     price_from_strategy,
+    strategy_values_by_finish,
     value_from_strategy_map,
-    values_by_strategy_for_finish,
 )
 from util.card_finishes import (
     FINISH_ETCHED,
@@ -45,11 +45,19 @@ def _price_row_for_finish(row, finish: int, strategy: str) -> float | None:
     )
 
 
-def _values_by_finish_for_row(row) -> dict[int, dict[str, float | None]]:
-    row_dict = row.to_dict() if hasattr(row, "to_dict") else dict(row)
+def _card_from_owned_tuple(row: tuple, columns: dict[str, int]) -> dict:
+    def field(name: str):
+        position = columns.get(name)
+        if position is None:
+            return None
+        return row[position]
+
     return {
-        finish_id: values_by_strategy_for_finish(row_dict, finish_id)
-        for finish_id in _FINISH_IDS
+        "cardmarket_url": field("cardmarket_url"),
+        "cardmarket_url_foil": field("cardmarket_url_foil"),
+        "has_nonfoil": field("has_nonfoil"),
+        "has_foil": field("has_foil"),
+        "has_etched": field("has_etched"),
     }
 
 
@@ -58,6 +66,17 @@ def build_neutral_owned_df(df: pd.DataFrame) -> pd.DataFrame:
         return df.copy()
 
     neutral = df.drop(columns=["current_value", "profit_loss"], errors="ignore").copy()
+    column_index = {
+        name: position
+        for position, name in enumerate(neutral.columns)
+        if name in {
+            "cardmarket_url",
+            "cardmarket_url_foil",
+            "has_nonfoil",
+            "has_foil",
+            "has_etched",
+        }
+    }
     values_by_finish: list[dict[int, dict[str, float | None]]] = []
     price_columns = {
         _price_column(finish_id, strategy_id): []
@@ -65,8 +84,8 @@ def build_neutral_owned_df(df: pd.DataFrame) -> pd.DataFrame:
         for strategy_id in _STRATEGY_IDS
     }
 
-    for _, row in neutral.iterrows():
-        by_finish = _values_by_finish_for_row(row)
+    for row in neutral.itertuples(index=False, name=None):
+        by_finish = strategy_values_by_finish(_card_from_owned_tuple(row, column_index))
         values_by_finish.append(by_finish)
         for finish_id in _FINISH_IDS:
             strategy_values = by_finish.get(finish_id, {})

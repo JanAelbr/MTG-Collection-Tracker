@@ -10,8 +10,8 @@ import {
   FINISH_ETCHED,
   FINISH_FOIL,
   FINISH_NONFOIL,
+  cardFinishLabel,
   cardRouteQuery,
-  finishLabel,
   hasFinish,
   marketValueForFinish,
   normalizeFinish,
@@ -208,7 +208,7 @@ function onSelect(card) {
                   class="card-variant-price-row"
                   :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
                 >
-                  <span class="card-variant-key">{{ finishLabel(finishOption) }}</span>
+                  <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
                   <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
                 </div>
               </template>
@@ -256,7 +256,7 @@ function onSelect(card) {
                   class="card-variant-price-row"
                   :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
                 >
-                  <span class="card-variant-key">{{ finishLabel(finishOption) }}</span>
+                  <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
                   <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
                 </div>
               </template>
@@ -300,7 +300,7 @@ function onSelect(card) {
                   class="card-variant-price-row"
                   :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
                 >
-                  <span class="card-variant-key">{{ finishLabel(finishOption) }}</span>
+                  <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
                   <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
                 </div>
               </template>

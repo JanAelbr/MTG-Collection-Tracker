@@ -220,21 +220,21 @@ export async function apiRequest(path, options = {}) {
 
 async function performApiRequest(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
+  const { notify = true, ...requestOptions } = options;
   const cacheKey = cacheKeyFor(method, path);
   const useCache = shouldUseClientCache(method, path);
   const abortFamilyKey = requestAbortFamilyKey(method, path);
 
-  cancelActiveRequest(abortFamilyKey);
-  const controller = new AbortController();
-  activeControllers.set(abortFamilyKey, controller);
-
   if (useCache) {
     const cached = getCachedEntry(cacheKey);
     if (cached) {
-      activeControllers.delete(abortFamilyKey);
       return cached.data;
     }
   }
+
+  cancelActiveRequest(abortFamilyKey);
+  const controller = new AbortController();
+  activeControllers.set(abortFamilyKey, controller);
 
   const headers = profileHeaders({
     "Content-Type": "application/json",
@@ -250,7 +250,7 @@ async function performApiRequest(path, options = {}) {
 
   try {
     const response = await fetch(`/api${path}`, {
-      ...options,
+      ...requestOptions,
       method,
       headers,
       signal: controller.signal,
@@ -273,7 +273,9 @@ async function performApiRequest(path, options = {}) {
         listeners.profileNotFound.forEach((listener) => listener());
       }
       const message = errorMessage(response, payload, "Request failed");
-      notifyError(message);
+      if (notify) {
+        notifyError(message);
+      }
       throw new Error(message);
     }
 
@@ -313,6 +315,44 @@ async function performApiRequest(path, options = {}) {
 }
 
 
+
+export function peekCachedGet(path) {
+  const entry = getCachedEntry(cacheKeyFor("GET", path));
+  return entry ? entry.data : null;
+}
+
+export function collectionStatsPath(params = {}) {
+  const query = new URLSearchParams();
+  if (params.setCode) query.set("setCode", params.setCode);
+  if (params.family) query.set("family", "true");
+  if (params.foilFilter) query.set("foilFilter", params.foilFilter);
+  if (params.artStyle) query.set("artStyle", params.artStyle);
+  if (params.ownedFilter) query.set("ownedFilter", params.ownedFilter);
+  if (params.typeFilter && params.typeFilter !== "all") {
+    query.set("typeFilter", params.typeFilter);
+  }
+  if (params.colorFilters?.length) {
+    query.set("colors", params.colorFilters.join(","));
+  }
+  if (params.colorMode === "includes") {
+    query.set("colorMode", "includes");
+  }
+  if (params.storageFilters?.length) {
+    query.set("storage", params.storageFilters.join(","));
+  }
+  if (params.search) query.set("search", params.search);
+  if (params.rarityFilter && params.rarityFilter !== "all") {
+    query.set("rarity", params.rarityFilter);
+  }
+  if (params.cmcMin != null) query.set("cmcMin", String(params.cmcMin));
+  if (params.cmcMax != null) query.set("cmcMax", String(params.cmcMax));
+  if (params.priceMin != null) query.set("priceMin", String(params.priceMin));
+  if (params.priceMax != null) query.set("priceMax", String(params.priceMax));
+  if (params.powerMin != null) query.set("powMin", String(params.powerMin));
+  if (params.toughnessMin != null) query.set("tghMin", String(params.toughnessMin));
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return `/stats/collection${suffix}`;
+}
 
 export { clearClientCache };
 
@@ -816,59 +856,7 @@ export const api = {
 
   },
 
-  getCollectionStats: (params = {}) => {
-
-    const query = new URLSearchParams();
-
-    if (params.setCode) query.set("setCode", params.setCode);
-
-    if (params.family) query.set("family", "true");
-
-    if (params.foilFilter) query.set("foilFilter", params.foilFilter);
-
-    if (params.artStyle) query.set("artStyle", params.artStyle);
-
-    if (params.ownedFilter) query.set("ownedFilter", params.ownedFilter);
-
-    if (params.typeFilter && params.typeFilter !== "all") {
-      query.set("typeFilter", params.typeFilter);
-    }
-
-    if (params.colorFilters?.length) {
-      query.set("colors", params.colorFilters.join(","));
-    }
-
-    if (params.colorMode === "includes") {
-      query.set("colorMode", "includes");
-    }
-
-    if (params.storageFilters?.length) {
-      query.set("storage", params.storageFilters.join(","));
-    }
-
-    if (params.search) query.set("search", params.search);
-
-    if (params.rarityFilter && params.rarityFilter !== "all") {
-      query.set("rarity", params.rarityFilter);
-    }
-
-    if (params.cmcMin != null) query.set("cmcMin", String(params.cmcMin));
-
-    if (params.cmcMax != null) query.set("cmcMax", String(params.cmcMax));
-
-    if (params.priceMin != null) query.set("priceMin", String(params.priceMin));
-
-    if (params.priceMax != null) query.set("priceMax", String(params.priceMax));
-
-    if (params.powerMin != null) query.set("powMin", String(params.powerMin));
-
-    if (params.toughnessMin != null) query.set("tghMin", String(params.toughnessMin));
-
-    const suffix = query.toString() ? `?${query.toString()}` : "";
-
-    return apiRequest(`/stats/collection${suffix}`);
-
-  },
+  getCollectionStats: (params = {}) => apiRequest(collectionStatsPath(params)),
 
   listDecks: () => apiRequest("/decks"),
 
@@ -1137,6 +1125,15 @@ export const api = {
     apiRequest("/backup/sync-catalogs", {
       method: "POST",
       body: JSON.stringify({ setCodes }),
+    }),
+
+  getChatStatus: () => apiRequest("/chat", { notify: false }),
+
+  sendChat: (messages) =>
+    apiRequest("/chat/messages", {
+      method: "POST",
+      body: JSON.stringify({ messages }),
+      notify: false,
     }),
 
 };

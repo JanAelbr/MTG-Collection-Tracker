@@ -205,6 +205,37 @@ class PricingServiceEtchedTests(unittest.TestCase):
         neutral = build_neutral_owned_df(raw)
         self.assertIsNone(neutral.iloc[0]["values_by_finish"][0]["trend"])
 
+    def test_build_neutral_owned_df_resolves_guide_prices_once_per_row(self):
+        raw = pd.DataFrame([{
+            "set_code": "LTR",
+            "collector_number": "1",
+            "name": "Test Card",
+            "art_style": "Main",
+            "finish": 0,
+            "purchase_value": 1.0,
+            "market_value": 2.0,
+            "market_value_foil": 3.0,
+            "market_value_etched": None,
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=1",
+            "cardmarket_url_foil": None,
+        }])
+        grouped = {
+            "nonfoil": {"trend": 1.0, "avg": 1.0, "avg7": 1.0, "avg30": 1.0, "avg1": 1.0, "low": 1.0},
+            "foil": {"trend": 2.0, "avg": 2.0, "avg7": 2.0, "avg30": 2.0, "avg1": 2.0, "low": 2.0},
+            "etched": {},
+        }
+        with patch(
+            "api.services.pricing_service.all_guide_prices_for_card",
+            return_value=grouped,
+        ) as guide:
+            neutral = build_neutral_owned_df(raw)
+        self.assertEqual(guide.call_count, 1)
+        self.assertEqual(neutral.iloc[0]["values_by_finish"][0]["trend"], 1.0)
+        self.assertEqual(neutral.iloc[0]["values_by_finish"][1]["trend"], 2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@ from api.services.pricing_service import (
     list_price_strategies,
     price_from_strategy,
 )
-from util.cardmarket_urls import cardmarket_url_for_finish
+from util.cardmarket_urls import cardmarket_links_for_finishes, cardmarket_url_for_finish
 from util.price_history import (
     card_price_key,
     load_snapshot_prices,
@@ -23,7 +23,10 @@ from util.card_finishes import (
     GUIDE_PRICE_GROUPS,
     finish_available,
     finish_has_pricing,
+    finish_label,
+    row_is_surge_foil,
 )
+from util.cardmarket_prices import load_price_guide_index
 from util.card_metadata import card_image_fields, card_metadata_api
 from util.set_catalog import load_sets_catalog
 from util.alchemy_cards import exclude_alchemy_art_style_sql, exclude_alchemy_sql, is_alchemy_collector_number
@@ -44,6 +47,7 @@ SELECT
     has_nonfoil,
     has_foil,
     has_etched,
+    is_surge_foil,
     colors,
     type_line,
     card_type
@@ -88,6 +92,10 @@ def load_card_detail(
         has_foil=row["has_foil"],
         has_etched=row["has_etched"],
     )
+    try:
+        guide = load_price_guide_index()
+    except Exception:
+        guide = None
 
     finishes: dict[str, dict] = {}
     requested_finish = finish
@@ -117,9 +125,12 @@ def load_card_detail(
         profit_loss = None
         if purchase_value is not None and current_value is not None:
             profit_loss = current_value - purchase_value
+        surge_foil = row_is_surge_foil(row) and finish_id == FINISH_FOIL
         finishes[str(finish_id)] = {
             "finish": finish_id,
             "foil": finish_id,
+            "label": finish_label(finish_id, surge_foil=surge_foil),
+            "surgeFoil": surge_foil,
             "owned": purchase_value is not None or bool(finish_locations),
             "purchaseValue": purchase_value,
             "currentValue": current_value,
@@ -128,6 +139,7 @@ def load_card_detail(
             "priceChange": price_change,
             "locations": finish_locations,
             "guidePrices": guide_prices.get(GUIDE_PRICE_GROUPS[finish_id], {}),
+            "cardmarketUrl": cardmarket_url_for_finish(row, finish_id, guide) or "",
         }
 
     if not finishes:
@@ -136,6 +148,12 @@ def load_card_detail(
     selected_finish = requested_finish if requested_finish is not None else _default_finish(finishes)
     if str(selected_finish) not in finishes:
         selected_finish = int(next(iter(finishes)))
+
+    cardmarket_links = cardmarket_links_for_finishes(row, finishes, guide)
+    nonfoil_url = finishes.get(str(FINISH_NONFOIL), {}).get("cardmarketUrl") or ""
+    foil_url = finishes.get(str(FINISH_FOIL), {}).get("cardmarketUrl") or ""
+    if not foil_url and str(FINISH_ETCHED) in finishes:
+        foil_url = finishes[str(FINISH_ETCHED)].get("cardmarketUrl") or ""
 
     set_names = get_set_display_names()
     sets_catalog = load_sets_catalog(conn)
@@ -168,7 +186,11 @@ def load_card_detail(
         "hasNonfoil": bool(row["has_nonfoil"]),
         "hasFoil": bool(row["has_foil"]),
         "hasEtched": bool(row["has_etched"]),
-        "cardmarketUrl": cardmarket_url_for_finish(row, selected_finish) or "",
+        "isSurgeFoil": row_is_surge_foil(row),
+        "cardmarketUrl": cardmarket_url_for_finish(row, selected_finish, guide) or "",
+        "cardmarketUrlNonfoil": nonfoil_url,
+        "cardmarketUrlFoil": foil_url,
+        "cardmarketLinks": cardmarket_links,
         **card_metadata_api(row),
         "setLabel": format_set_option_label(normalized_set, set_names),
         "setReleasedAt": set_info.get("released_at"),
@@ -321,6 +343,7 @@ def _load_set_gallery(
             has_nonfoil,
             has_foil,
             has_etched,
+            is_surge_foil,
             colors,
             type_line,
             card_type
@@ -368,6 +391,7 @@ def _load_variant_gallery(
             has_nonfoil,
             has_foil,
             has_etched,
+            is_surge_foil,
             colors,
             type_line,
             card_type
@@ -446,6 +470,10 @@ def _serialize_gallery_card(
         "artStyle": row["art_style"] or "",
         **card_image_fields(row),
         **card_metadata_api(row),
+        "hasNonfoil": bool(row["has_nonfoil"]),
+        "hasFoil": bool(row["has_foil"]),
+        "hasEtched": bool(row["has_etched"]),
+        "isSurgeFoil": row_is_surge_foil(row),
         "setLabel": format_set_option_label(row["set_code"], set_names),
         "currentValueNonfoil": nonfoil_value,
         "currentValueFoil": foil_value,

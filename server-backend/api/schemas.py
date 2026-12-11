@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SettingsUpdate(BaseModel):
@@ -477,6 +479,40 @@ class SaleListingListedUpdate(BaseModel):
     listingPrice: float | None = Field(default=None, ge=0)
     notes: str | None = Field(default=None, max_length=500)
     sortOrder: int | None = None
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            raise ValueError("message is empty")
+        return text
+
+
+class ChatMessageRequest(BaseModel):
+    messages: list[ChatTurn] = Field(min_length=1, max_length=30)
+
+    @model_validator(mode="after")
+    def last_message_is_user(self):
+        if self.messages[-1].role != "user":
+            raise ValueError("the last message must be from the user")
+        return self
+
+
+class ChatStatus(BaseModel):
+    configured: bool
+    model: str | None = None
+    configPath: str
+    error: str | None = None
+
+
+class ChatReply(BaseModel):
+    reply: str
 
 
 class SaleListingSell(BaseModel):

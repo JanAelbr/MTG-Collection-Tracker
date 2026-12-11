@@ -36,6 +36,7 @@ def _serialize_deck_cards(deck_df: pd.DataFrame) -> list[dict]:
             "in_catalog": bool(int(row["in_catalog"])),
             "catalog_name": deck_card_display_name(row),
             "art_style": str_or_empty(row["art_style"]),
+            "set_name": str_or_empty(row["set_name"]) if "set_name" in getattr(row, "index", []) else "",
             "sort_order": int(row["sort_order"]),
             "current_value": _float_or_none(row["current_value"]),
             "unit_value": _float_or_none(row["unit_value"]),

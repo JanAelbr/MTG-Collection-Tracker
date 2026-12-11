@@ -23,6 +23,9 @@ server-frontend/dev-dist/
 *.zip
 *.pkl
 
+# Chat provider config (API key). The app reads chat.json from app data, not the repo.
+chat.json
+
 # Local database and generated output
 collection.db
 collection.db-journal
@@ -30,6 +33,8 @@ data/*.db
 reports/
 data/cardmarket_price_guide.json
 data/cardmarket_price_guide.pkl
+data/cardmarket_products_singles.json
+data/cardmarket_products_singles.pkl
 data/last_price_sync.json
 data/scryfall_cache/
 data/lan_tls/

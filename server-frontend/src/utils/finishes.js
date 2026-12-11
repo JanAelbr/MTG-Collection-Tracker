@@ -20,8 +20,32 @@ export function normalizeFinish(value, defaultFinish = FINISH_NONFOIL) {
   return FINISH_NONFOIL;
 }
 
-export function finishLabel(finish) {
-  switch (normalizeFinish(finish)) {
+export const SURGE_FOIL_LABEL = "Surge foil";
+
+export function cardIsSurgeFoil(card) {
+  if (!card || typeof card !== "object") {
+    return false;
+  }
+  const raw = card.isSurgeFoil ?? card.is_surge_foil ?? card.surgeFoil;
+  if (raw === true || raw === 1 || raw === "1") {
+    return true;
+  }
+  if (raw === false || raw === 0 || raw === "0" || raw == null || raw === "") {
+    return false;
+  }
+  return Boolean(raw);
+}
+
+export function finishLabel(finish, options = null) {
+  const normalized = normalizeFinish(finish);
+  const surgeFoil =
+    options === true
+      ? true
+      : Boolean(options?.surgeFoil ?? options?.isSurgeFoil ?? false);
+  if (surgeFoil && normalized === FINISH_FOIL) {
+    return SURGE_FOIL_LABEL;
+  }
+  switch (normalized) {
     case FINISH_FOIL:
       return "Foil";
     case FINISH_ETCHED:
@@ -29,6 +53,14 @@ export function finishLabel(finish) {
     default:
       return "Non-foil";
   }
+}
+
+/** Finish label for a catalog/print card, using surge foil when known. */
+export function cardFinishLabel(card, finish = null) {
+  const resolved = finish == null ? cardFinish(card) : normalizeFinish(finish);
+  return finishLabel(resolved, {
+    surgeFoil: cardIsSurgeFoil(card) && resolved === FINISH_FOIL,
+  });
 }
 
 export function cardFinish(card) {

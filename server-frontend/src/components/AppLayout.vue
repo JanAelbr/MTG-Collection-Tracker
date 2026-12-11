@@ -3,6 +3,7 @@ import { computed, onMounted } from "vue";
 import { useRoute } from "vue-router";
 
 import AppLogoIcon from "./AppLogoIcon.vue";
+import ChatWindow from "./ChatWindow.vue";
 import NavbarSearch from "./NavbarSearch.vue";
 import ProfileSwitcher from "./ProfileSwitcher.vue";
 import ConfirmDialogHost from "./ConfirmDialogHost.vue";
@@ -88,7 +89,7 @@ const showSetGalleryFilter = computed(() =>
   route.path === "/collection/all" || route.path.startsWith("/collection/search"),
 );
 
-const showDeckGalleryFilter = computed(() => route.path.startsWith("/collection/decks"));
+const showDeckGalleryFilter = computed(() => route.name === "decks");
 
 const showNavbarSearch = computed(() => route.path !== "/collection/search");
 
@@ -265,5 +266,6 @@ onMounted(() => {
       <slot />
     </main>
     <ConfirmDialogHost />
+    <ChatWindow />
   </div>
 </template>

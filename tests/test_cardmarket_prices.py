@@ -17,6 +17,7 @@ from util.cardmarket_prices import (  # noqa: E402
     _nonfoil_low_is_reliable,
     _rank_price_movers,
     clear_unowned_prices_for_non_qualifying_sets,
+    list_cards_for_price_sync,
     load_price_sync_context,
     parse_id_product,
     price_from_guide_entry,
@@ -31,6 +32,74 @@ def _open_context(db_path: Path) -> PriceSyncContext:
     try:
         return load_price_sync_context(conn, {"LTR"})
     finally:
+        conn.close()
+
+
+class ListCardsForPriceSyncTests(unittest.TestCase):
+    def test_set_filter_does_not_include_other_sets_with_a_nonfoil_url(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(
+            """
+            CREATE TABLE cards (
+                set_code TEXT,
+                collector_number TEXT,
+                name TEXT,
+                art_style TEXT,
+                image_uri TEXT,
+                market_value REAL,
+                market_value_foil REAL,
+                market_value_etched REAL,
+                cardmarket_url TEXT,
+                cardmarket_url_foil TEXT,
+                has_nonfoil INTEGER,
+                has_foil INTEGER,
+                has_etched INTEGER
+            );
+            CREATE TABLE purchases (
+                set_code TEXT,
+                collector_number TEXT,
+                finish INTEGER
+            );
+            CREATE TABLE deck_cards (
+                set_code TEXT,
+                collector_number TEXT,
+                finish INTEGER,
+                owned_qty INTEGER
+            );
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO cards (
+                set_code, collector_number, name, cardmarket_url, cardmarket_url_foil,
+                has_nonfoil, has_foil, has_etched
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("CMR", "656", "Foil only", None, "https://example.test/foil", 0, 1, 0),
+                ("CMR", "10", "In a deck", "https://example.test/deck", None, 1, 0, 0),
+                ("LTR", "1", "Other set", "https://example.test/other", None, 1, 0, 0),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO deck_cards (set_code, collector_number, finish, owned_qty) VALUES ('CMR', '10', 0, 1)"
+        )
+        conn.commit()
+
+        rows = list_cards_for_price_sync({"CMR"}, frozenset({"CMR"}), conn=conn)
+        self.assertEqual(
+            {row["collector_number"] for row in rows},
+            {"656", "10"},
+        )
+
+        explicit = list_cards_for_price_sync(
+            {"CMR"},
+            frozenset(),
+            conn=conn,
+            explicit_cards={("CMR", "656")},
+        )
+        self.assertEqual([row["collector_number"] for row in explicit], ["656"])
         conn.close()
 
 
@@ -731,6 +800,159 @@ class SyncPairedCardmarketUrlTests(unittest.TestCase):
         ).fetchone()[0]
         verify_conn.close()
         self.assertEqual(market_value, 44.23)
+
+    def test_sync_clears_trc_foil_price_invented_from_neighbor(self):
+        from util.cardmarket_catalog import ProductCatalogIndex
+
+        self.conn.execute("DELETE FROM cards")
+        self.conn.execute("DELETE FROM purchases")
+        self.conn.execute(
+            """
+            INSERT INTO cards (
+                set_code, collector_number, market_value, market_value_foil,
+                cardmarket_url, cardmarket_url_foil, has_nonfoil, has_foil, has_etched
+            ) VALUES (
+                'TRC', '499', NULL, 1.4,
+                'https://www.cardmarket.com/en/Magic/Products?idProduct=919617', NULL,
+                1, 1, 0
+            )
+            """
+        )
+        self.conn.execute(
+            "INSERT INTO purchases (set_code, collector_number, finish) VALUES ('TRC', '499', 1)"
+        )
+        self.conn.commit()
+        context = PriceSyncContext(
+            owned_finishes=frozenset({("TRC", "499", 1)}),
+            qualifying_sets=frozenset({"TRC"}),
+            set_owned_counts={"TRC": 1},
+            set_catalog_sizes={"TRC": 1},
+        )
+        row = {
+            "set_code": "TRC",
+            "collector_number": "499",
+            "name": "Sol Ring",
+            "art_style": "Reprints",
+            "image_uri": "",
+            "market_value": None,
+            "market_value_foil": 1.4,
+            "market_value_etched": None,
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=919617",
+            "cardmarket_url_foil": None,
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        guide = {
+            919617: {"trend": 0.84, "trend-foil": 0},
+            919619: {"trend": 0, "trend-foil": 1.4},
+        }
+        empty_catalog = ProductCatalogIndex(
+            by_id={}, by_metacard={}, foil_only_expansions=frozenset(),
+        )
+        self.conn.close()
+        with use_single_database(self.db_path), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_sync_context", return_value=context
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.clear_unowned_prices_for_non_qualifying_sets", return_value=0
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.list_cards_for_price_sync", return_value=[row]
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_guide_index", return_value=guide
+        ), unittest.mock.patch(
+            "util.cardmarket_urls.backfill_cardmarket_urls", return_value=0
+        ), unittest.mock.patch(
+            "util.cardmarket_catalog.load_product_catalog_index", return_value=empty_catalog
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.snapshot_owned_cardmarket_prices",
+        ):
+            stats = sync_prices_from_guide("2026-06-16", set_codes={"TRC"})
+
+        verify_conn = sqlite3.connect(self.db_path)
+        market_value_foil = verify_conn.execute(
+            "SELECT market_value_foil FROM cards WHERE set_code = 'TRC' AND collector_number = '499'"
+        ).fetchone()[0]
+        verify_conn.close()
+        self.assertIsNone(market_value_foil)
+        self.assertGreaterEqual(stats["cleared_fields"], 1)
+
+    def test_sync_applies_trc_metacard_surge_foil_price(self):
+        from util.cardmarket_catalog import CatalogProduct, ProductCatalogIndex
+
+        self.conn.execute("DELETE FROM cards")
+        self.conn.execute("DELETE FROM purchases")
+        self.conn.execute(
+            """
+            INSERT INTO cards (
+                set_code, collector_number, market_value, market_value_foil,
+                cardmarket_url, cardmarket_url_foil, has_nonfoil, has_foil, has_etched
+            ) VALUES (
+                'TRC', '499', NULL, NULL,
+                'https://www.cardmarket.com/en/Magic/Products?idProduct=919617', NULL,
+                1, 1, 0
+            )
+            """
+        )
+        self.conn.execute(
+            "INSERT INTO purchases (set_code, collector_number, finish) VALUES ('TRC', '499', 1)"
+        )
+        self.conn.commit()
+        context = PriceSyncContext(
+            owned_finishes=frozenset({("TRC", "499", 1)}),
+            qualifying_sets=frozenset({"TRC"}),
+            set_owned_counts={"TRC": 1},
+            set_catalog_sizes={"TRC": 1},
+        )
+        row = {
+            "set_code": "TRC",
+            "collector_number": "499",
+            "name": "Sol Ring",
+            "art_style": "Reprints",
+            "image_uri": "",
+            "market_value": None,
+            "market_value_foil": None,
+            "market_value_etched": None,
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=919617",
+            "cardmarket_url_foil": None,
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        guide = {
+            919616: {"trend": 0, "trend-foil": 2.7},
+            919617: {"trend": 0.84, "trend-foil": 0},
+        }
+        sol_nonfoil = CatalogProduct(919617, "Sol Ring", 6661, 5359)
+        sol_surge = CatalogProduct(919616, "Sol Ring", 6934, 5359)
+        catalog = ProductCatalogIndex(
+            by_id={919617: sol_nonfoil, 919616: sol_surge},
+            by_metacard={5359: (sol_surge, sol_nonfoil)},
+            foil_only_expansions=frozenset({6934}),
+        )
+        self.conn.close()
+        with use_single_database(self.db_path), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_sync_context", return_value=context
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.clear_unowned_prices_for_non_qualifying_sets", return_value=0
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.list_cards_for_price_sync", return_value=[row]
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_guide_index", return_value=guide
+        ), unittest.mock.patch(
+            "util.cardmarket_urls.backfill_cardmarket_urls", return_value=0
+        ), unittest.mock.patch(
+            "util.cardmarket_catalog.load_product_catalog_index", return_value=catalog
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.snapshot_owned_cardmarket_prices",
+        ):
+            sync_prices_from_guide("2026-06-16", set_codes={"TRC"})
+
+        verify_conn = sqlite3.connect(self.db_path)
+        market_value_foil = verify_conn.execute(
+            "SELECT market_value_foil FROM cards WHERE set_code = 'TRC' AND collector_number = '499'"
+        ).fetchone()[0]
+        verify_conn.close()
+        self.assertEqual(market_value_foil, 2.7)
 
 
 if __name__ == "__main__":

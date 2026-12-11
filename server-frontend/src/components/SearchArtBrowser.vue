@@ -17,7 +17,7 @@ import {
   cardFinish,
   cardRouteQuery,
   catalogDeniesFinish,
-  finishLabel,
+  cardFinishLabel,
   isFinishOwnedOnCard,
   marketValueForFinish,
   normalizeFinish,
@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
                 :key="finish"
                 class="collection-search-art-finish"
               >
-                {{ finishLabel(finish) }} · {{ formatEuro(valueForFinish(selectedVariant, finish)) }}
+                {{ cardFinishLabel(selectedVariant || cardDetail, finish) }} · {{ formatEuro(valueForFinish(selectedVariant, finish)) }}
               </span>
             </dd>
           </div>

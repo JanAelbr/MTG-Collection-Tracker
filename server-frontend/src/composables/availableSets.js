@@ -1,14 +1,24 @@
 import { ref } from "vue";
-import { api, ignoreAborted, isApiAbortError } from "../api";
+import { api, ignoreAborted, isApiAbortError, peekCachedGet } from "../api";
 
-const availableSets = ref([]);
+const AVAILABLE_SETS_PATH = "/manager/sets/available";
+
+const availableSets = ref(peekCachedGet(AVAILABLE_SETS_PATH)?.sets || []);
 const loadingAvailableSets = ref(false);
 const loadError = ref("");
 let inflight = null;
 
 export async function fetchAvailableManagerSets({ force = false } = {}) {
-  if (!force && inflight) {
-    return inflight;
+  if (!force) {
+    const cached = peekCachedGet(AVAILABLE_SETS_PATH);
+    if (cached) {
+      availableSets.value = cached.sets || [];
+      loadingAvailableSets.value = false;
+      return cached;
+    }
+    if (inflight) {
+      return inflight;
+    }
   }
 
   inflight = (async () => {

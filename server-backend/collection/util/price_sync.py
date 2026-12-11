@@ -12,7 +12,7 @@ from lib.db import connect_catalog
 from lib.run_log import BuildTimer, get_logger
 from util.cardmarket_prices import sync_prices_from_guide
 from util.last_price_sync import empty_price_sync_movers
-from util.card_finishes import card_finish_flags
+from util.card_finishes import card_finish_flags, scryfall_is_surge_foil
 from util.card_prices import ensure_card_prices_table, load_existing_card_prices
 from util.cardmarket_urls import load_existing_cardmarket_urls, merge_cardmarket_urls
 from util.scryfall_card import (
@@ -33,7 +33,7 @@ from util.scryfall_card import (
     card_type_line,
     cardmarket_url as scryfall_cardmarket_url,
 )
-from util.alchemy_cards import is_alchemy_scryfall_card
+from util.alchemy_cards import is_alchemy_collector_number, is_alchemy_scryfall_card
 from util.card_name_roles import refresh_card_name_roles_for_card
 from util.scryfall_client import scryfall_get
 from util.set_catalog import upsert_set_from_card
@@ -44,11 +44,12 @@ INSERT_CARD_SQL = """
 INSERT OR REPLACE INTO cards (
     id, set_code, collector_number, name, art_style,
     market_value, market_value_foil, market_value_etched, has_nonfoil, has_foil, has_etched,
+    is_surge_foil,
     image_uri, image_uri_back, cardmarket_url, cardmarket_url_foil, scryfall_cardmarket_url,
     colors, type_line, card_type,
     color_identity, oracle_text, mana_cost, cmc, legalities, is_basic_land, scryfall_id,
     power, toughness, rarity
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 log = get_logger(__name__)
@@ -155,6 +156,39 @@ def fetch_scryfall_page(url: str, *, force: bool = False) -> dict | None:
     return response.json()
 
 
+def _deck_collector_numbers(conn: sqlite3.Connection, set_code: str) -> set[str]:
+    """Prints already sitting in a deck for this set, before the catalog row exists."""
+    from lib.db import table_schema
+
+    if table_schema(conn, "deck_cards") != "main":
+        return set()
+    rows = conn.execute(
+        """
+        SELECT collector_number
+        FROM deck_cards
+        WHERE UPPER(set_code) = ?
+          AND collector_number IS NOT NULL
+        """,
+        (set_code.upper(),),
+    ).fetchall()
+    return {str(number) for (number,) in rows if number is not None and str(number) != ""}
+
+
+def _keep_deck_print(card: dict, deck_numbers: set[str]) -> bool:
+    """Keep a non-paper printing when a deck already names that exact print.
+
+    Arena Alchemy and rebalanced cards stay excluded. MTGO-only prints such as
+    Vintage Masters are stored when the deck was built before the set was loaded.
+    """
+    number = str(card.get("collector_number") or "")
+    if number not in deck_numbers or is_alchemy_collector_number(number):
+        return False
+    promo_types = {str(value).lower() for value in (card.get("promo_types") or [])}
+    if promo_types & {"alchemy", "rebalanced"}:
+        return False
+    return True
+
+
 def upsert_card(
     cursor,
     set_code: str,
@@ -163,8 +197,9 @@ def upsert_card(
     owned_set_codes: set[str] | None = None,
     *,
     guide: dict | None = None,
+    deck_numbers: set[str] | None = None,
 ) -> None:
-    if is_alchemy_scryfall_card(card):
+    if is_alchemy_scryfall_card(card) and not _keep_deck_print(card, deck_numbers or set()):
         return
     collector_number = str(card.get("collector_number", ""))
     market_value, market_value_foil, market_value_etched = load_existing_card_prices(
@@ -174,6 +209,25 @@ def upsert_card(
         cursor, set_code, collector_number,
     )
     has_nonfoil, has_foil, has_etched = card_finish_flags(card)
+    if "promo_types" in card:
+        is_surge_foil = 1 if scryfall_is_surge_foil(card) else 0
+    else:
+        # Partial Scryfall payloads omit promo_types; keep any prior surge flag.
+        existing_surge = cursor.execute(
+            """
+            SELECT is_surge_foil
+            FROM cards
+            WHERE set_code = ? AND collector_number = ?
+            """,
+            (set_code.upper(), collector_number),
+        ).fetchone()
+        if existing_surge is not None and existing_surge[0] not in (None, ""):
+            try:
+                is_surge_foil = 1 if int(existing_surge[0]) else 0
+            except (TypeError, ValueError):
+                is_surge_foil = 1 if existing_surge[0] else 0
+        else:
+            is_surge_foil = 0
     art_style = get_art_style(cursor.connection, set_code, collector_number)
     name = card.get("name", "")
     image_uri = card_image_uri(card)
@@ -211,6 +265,7 @@ def upsert_card(
             has_nonfoil,
             has_foil,
             has_etched,
+            is_surge_foil,
             image_uri,
             image_uri_back,
             nonfoil_url,
@@ -266,12 +321,22 @@ def write_price_page(
     owned_set_codes: set[str] | None = None,
     *,
     guide: dict | None = None,
+    deck_numbers: set[str] | None = None,
 ) -> int:
+    kept_numbers = deck_numbers or set()
     written = 0
     for card in page_cards:
-        if is_alchemy_scryfall_card(card):
+        if is_alchemy_scryfall_card(card) and not _keep_deck_print(card, kept_numbers):
             continue
-        upsert_card(cursor, set_code, card, price_date, owned_set_codes, guide=guide)
+        upsert_card(
+            cursor,
+            set_code,
+            card,
+            price_date,
+            owned_set_codes,
+            guide=guide,
+            deck_numbers=kept_numbers,
+        )
         written += 1
     log_page_fetch(set_code, page_cards)
     return written
@@ -304,6 +369,7 @@ def sync_set_catalog(
     from util.cardmarket_prices import load_price_guide_index
 
     guide = load_price_guide_index()
+    deck_numbers = _deck_collector_numbers(cursor.connection, set_code)
     count = 0
     while url:
         data = fetch_scryfall_page(url, force=force_scryfall)
@@ -316,7 +382,11 @@ def sync_set_catalog(
             today,
             owned_set_codes,
             guide=guide,
+            deck_numbers=deck_numbers,
         )
+        # Release the catalog write lock before the next Scryfall request so a
+        # price refresh can land while this set is still loading.
+        cursor.connection.commit()
         url = data.get("next_page")
         time.sleep(0.1)
 
@@ -326,6 +396,7 @@ def sync_set_catalog(
     )
 
     mark_catalog_synced(cursor, set_code, today)
+    cursor.connection.commit()
     log.info("Set %s: retrieved %s cards from Scryfall", set_code.upper(), count)
     return count
 

@@ -10,6 +10,7 @@ const SellView = () => import("./views/SellView.vue");
 const CollectionView = () => import("./views/CollectionView.vue");
 const CollectionSearchView = () => import("./views/CollectionSearchView.vue");
 const DecksView = () => import("./views/DecksView.vue");
+const DecksBrowserView = () => import("./views/DecksBrowserView.vue");
 const DeckBuilderView = () => import("./views/DeckBuilderView.vue");
 const CardDetailView = () => import("./views/CardDetailView.vue");
 const FavoritesHomeView = () => import("./views/FavoritesHomeView.vue");
@@ -169,7 +170,15 @@ const router = createRouter({
     { path: "/decks/stats", redirect: "/collection/decks" },
     {
       path: "/decks",
-      redirect: (to) => ({ path: "/collection/decks", query: to.query }),
+      redirect: (to) => {
+        const deck = typeof to.query.deck === "string" ? to.query.deck.trim() : "";
+        if (deck) {
+          const query = { ...to.query };
+          delete query.deck;
+          return { path: `/collection/decks/${encodeURIComponent(deck)}`, query };
+        }
+        return { path: "/collection/decks", query: to.query };
+      },
     },
     {
       path: "/decks/build",
@@ -187,8 +196,28 @@ const router = createRouter({
     {
       path: "/collection/decks",
       name: "decks",
-      component: DecksView,
+      component: DecksBrowserView,
       meta: { title: "Decks" },
+      beforeEnter: (to) => {
+        const deck = typeof to.query.deck === "string" ? to.query.deck.trim() : "";
+        if (!deck) {
+          return true;
+        }
+        const query = { ...to.query };
+        delete query.deck;
+        return {
+          name: "deck-detail",
+          params: { deckId: deck },
+          query,
+          replace: true,
+        };
+      },
+    },
+    {
+      path: "/collection/decks/:deckId",
+      name: "deck-detail",
+      component: DecksView,
+      meta: { title: "Deck" },
     },
     {
       path: "/card/:setCode/:collectorNumber",
