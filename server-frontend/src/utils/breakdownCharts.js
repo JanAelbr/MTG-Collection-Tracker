@@ -1,4 +1,8 @@
-import { historySourceOptions, HISTORY_TOP_SERIES } from "./breakdownHistory.js";
+import {
+  historySourceOptions,
+  HISTORY_TOP_SERIES,
+  seriesPickerOptions,
+} from "./breakdownHistory.js";
 import { profileLocalStorage } from "./profileStorage.js";
 
 export const DEDICATED_BREAKDOWN_CHARTS = [
@@ -8,11 +12,22 @@ export const DEDICATED_BREAKDOWN_CHARTS = [
   { id: "storage-value", source: "storage" },
 ];
 
-export function normalizeBreakdownChart(raw, { sources = [], defaults = {} } = {}) {
+function defaultSeriesId(source, history) {
+  if (source === "all") {
+    return HISTORY_TOP_SERIES;
+  }
+  return seriesPickerOptions(history?.points || [], source)[0]?.id || HISTORY_TOP_SERIES;
+}
+
+export function normalizeBreakdownChart(raw, { sources = [], defaults = {}, history } = {}) {
   const sourceIds = sources.map((source) => source.id);
   const fallbackSource = defaults.source || sourceIds[0] || "set";
   const source = sourceIds.includes(raw?.source) ? raw.source : fallbackSource;
-  const series = String(raw?.series || defaults.series || HISTORY_TOP_SERIES).trim() || HISTORY_TOP_SERIES;
+  const requested = String(raw?.series || defaults.series || "").trim();
+  const fallbackSeries = defaultSeriesId(source, history);
+  const series = !requested || requested === HISTORY_TOP_SERIES
+    ? fallbackSeries
+    : requested;
   const id = String(raw?.id || defaults.id || "").trim() || fallbackSource;
   return { id, source, series };
 }
@@ -32,7 +47,7 @@ export function normalizeBreakdownCharts(raw, options = {}) {
       id: item.id,
       source: item.source,
     },
-    { sources, defaults: item },
+    { sources, defaults: item, history: options.history },
   ));
 }
 

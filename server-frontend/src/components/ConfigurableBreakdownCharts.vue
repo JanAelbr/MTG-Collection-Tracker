@@ -3,6 +3,8 @@ import "../styles/stats.css";
 import { computed, ref, watch } from "vue";
 import BreakdownHistoryChart from "./BreakdownHistoryChart.vue";
 import CollectionTilesModal from "./CollectionTilesModal.vue";
+import StatsIcon from "./StatsIcon.vue";
+import StorageLocationIcon from "./StorageLocationIcon.vue";
 import {
   DEDICATED_BREAKDOWN_CHARTS,
   loadBreakdownCharts,
@@ -22,6 +24,7 @@ import {
   groupArtStyleSeriesOptions,
   seriesPickerOptions,
 } from "../utils/breakdownHistory";
+import { scryfallSetIconUri } from "../utils/scryfall";
 
 const props = defineProps({
   history: { type: Object, default: () => ({ points: [], hasArtStyles: false }) },
@@ -53,6 +56,19 @@ watch(
   },
 );
 
+watch(
+  () => points.value.map((point) => point.date).join("|"),
+  () => {
+    if (!charts.value.some((chart) => !chart.series || chart.series === HISTORY_TOP_SERIES)) {
+      return;
+    }
+    const resolved = loadBreakdownCharts(props.storageKey, options.value);
+    charts.value = charts.value.map((chart, index) => (
+      chart.series && chart.series !== HISTORY_TOP_SERIES ? chart : (resolved[index] || chart)
+    ));
+  },
+);
+
 function persist() {
   saveBreakdownCharts(props.storageKey, charts.value, options.value);
 }
@@ -73,6 +89,48 @@ const seriesChoiceLists = computed(() => charts.value.map((chart) => (
 
 function chartTitle(chart) {
   return sources.value.find((item) => item.id === chart.source)?.label || chart.source;
+}
+
+function chartIcon(source) {
+  if (source === "set") {
+    return "set";
+  }
+  if (source === "artStyle") {
+    return "art";
+  }
+  if (source === "storage") {
+    return "storage";
+  }
+  return "all";
+}
+
+const failedSetIcons = ref({});
+
+function setSeriesIcon(setCode) {
+  return scryfallSetIconUri(setCode);
+}
+
+function showSetSeriesIcon(setCode) {
+  return Boolean(setSeriesIcon(setCode)) && !failedSetIcons.value[setCode];
+}
+
+function markSetIconFailed(setCode) {
+  const key = String(setCode || "");
+  if (!key || failedSetIcons.value[key]) {
+    return;
+  }
+  failedSetIcons.value = { ...failedSetIcons.value, [key]: true };
+}
+
+function storageSeriesType(seriesId) {
+  const id = String(seriesId || "");
+  if (id.startsWith("binder:")) {
+    return "binder";
+  }
+  if (id.startsWith("deck:")) {
+    return "deck";
+  }
+  return "storage";
 }
 
 function artSetOpen(setCode) {
@@ -128,6 +186,7 @@ function closeSeriesTiles() {
           :aria-pressed="historyView.metric === HISTORY_METRIC_VALUE"
           @click="setHistoryView({ metric: HISTORY_METRIC_VALUE })"
         >
+          <StatsIcon name="price" />
           Price
         </button>
         <button
@@ -137,6 +196,7 @@ function closeSeriesTiles() {
           :aria-pressed="historyView.metric === HISTORY_METRIC_CHANGE"
           @click="setHistoryView({ metric: HISTORY_METRIC_CHANGE })"
         >
+          <StatsIcon name="change" />
           Change
         </button>
       </div>
@@ -148,6 +208,7 @@ function closeSeriesTiles() {
           :aria-pressed="historyView.scale === HISTORY_SCALE_ABSOLUTE"
           @click="setHistoryView({ scale: HISTORY_SCALE_ABSOLUTE })"
         >
+          <StatsIcon name="absolute" />
           Absolute
         </button>
         <button
@@ -157,6 +218,7 @@ function closeSeriesTiles() {
           :aria-pressed="historyView.scale === HISTORY_SCALE_RELATIVE"
           @click="setHistoryView({ scale: HISTORY_SCALE_RELATIVE })"
         >
+          <StatsIcon name="relative" />
           Relative
         </button>
       </div>
@@ -168,7 +230,10 @@ function closeSeriesTiles() {
         class="table-panel breakdown-chart-panel"
         :class="{ 'has-series-list': chart.source !== 'all' }"
       >
-        <h3 class="deck-breakdown-chart-title">{{ chartTitle(chart) }}</h3>
+        <h3 class="deck-breakdown-chart-title stats-heading-with-icon">
+          <StatsIcon :name="chartIcon(chart.source)" />
+          {{ chartTitle(chart) }}
+        </h3>
         <div class="breakdown-chart-body">
           <nav
             v-if="chart.source !== 'all'"
@@ -177,16 +242,6 @@ function closeSeriesTiles() {
             :aria-label="`${chartTitle(chart)} series`"
           >
             <template v-if="chart.source === 'artStyle'">
-              <button
-                v-for="item in artStyleGroups.top"
-                :key="item.id"
-                type="button"
-                class="breakdown-chart-series-option"
-                :class="{ active: chart.series === item.id }"
-                @click="updateChart(index, { series: item.id })"
-              >
-                <span class="breakdown-chart-series-label">{{ item.label }}</span>
-              </button>
               <section
                 v-for="group in artStyleGroups.groups"
                 :key="group.setCode || group.label"
@@ -200,8 +255,16 @@ function closeSeriesTiles() {
                   @click="toggleArtSet(group.setCode)"
                 >
                   <span class="breakdown-chart-series-chevron" aria-hidden="true">
-                    {{ artSetOpen(group.setCode) ? "▾" : "▸" }}
+                    <StatsIcon :name="artSetOpen(group.setCode) ? 'chevronDown' : 'chevronRight'" />
                   </span>
+                  <img
+                    v-if="showSetSeriesIcon(group.setCode)"
+                    :src="setSeriesIcon(group.setCode)"
+                    alt=""
+                    class="stats-set-icon"
+                    @error="markSetIconFailed(group.setCode)"
+                  >
+                  <StatsIcon v-else name="set" />
                   <span class="breakdown-chart-series-label">{{ group.label }}</span>
                 </button>
                 <div v-show="artSetOpen(group.setCode)" class="breakdown-chart-series-group-items">
@@ -213,7 +276,10 @@ function closeSeriesTiles() {
                     :class="{ active: chart.series === item.id }"
                     @click="updateChart(index, { series: item.id })"
                   >
-                    <span class="breakdown-chart-series-label">{{ item.styleLabel }}</span>
+                    <span class="breakdown-chart-series-name">
+                      <StatsIcon name="art" />
+                      <span class="breakdown-chart-series-label">{{ item.styleLabel }}</span>
+                    </span>
                     <span
                       v-if="item.value != null"
                       class="breakdown-chart-series-value"
@@ -233,7 +299,24 @@ function closeSeriesTiles() {
               :class="{ active: chart.series === item.id }"
               @click="updateChart(index, { series: item.id })"
             >
-              <span class="breakdown-chart-series-label">{{ item.label }}</span>
+              <span class="breakdown-chart-series-name">
+                <img
+                  v-if="chart.source === 'set' && showSetSeriesIcon(item.id)"
+                  :src="setSeriesIcon(item.id)"
+                  alt=""
+                  class="stats-set-icon"
+                  @error="markSetIconFailed(item.id)"
+                >
+                <StatsIcon
+                  v-else-if="chart.source === 'set'"
+                  name="set"
+                />
+                <StorageLocationIcon
+                  v-else-if="chart.source === 'storage'"
+                  :type="storageSeriesType(item.id)"
+                />
+                <span class="breakdown-chart-series-label">{{ item.label }}</span>
+              </span>
               <span
                 v-if="item.value != null"
                 class="breakdown-chart-series-value"

@@ -4,11 +4,18 @@ import { formatPercentChange } from "../utils/format";
 import {
   formatHistoryAxisValue,
   formatHistoryPlotValue,
+  historyBaselineValue,
+  historyCopyChangedAt,
+  historyVisibleCalendarTicks,
+  historyDateFraction,
+  historyDefaultBaselineIndex,
   historyPlotFromZero,
   historySeriesCardScope,
   normalizeHistoryView,
+  rebaseSeriesValues,
 } from "../utils/breakdownHistory";
 import { TYPE_CHART_COLORS } from "../utils/mtgTheme";
+import StatsIcon from "./StatsIcon.vue";
 
 const props = defineProps({
   title: { type: String, default: "" },
@@ -41,6 +48,9 @@ const hovered = ref(null);
 const plotRef = ref(null);
 const svgRef = ref(null);
 const baselineIndex = ref(0);
+const defaultBaselineIndex = computed(() => (
+  historyDefaultBaselineIndex(props.series, props.dates.length)
+));
 let plotObserver = null;
 
 function syncPlotSize() {
@@ -77,18 +87,31 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  () => props.dates.join("|"),
+  () => [
+    props.dates.join("|"),
+    props.series.map((item) => `${item.id}:${(item.copies || []).join(",")}`).join("|"),
+  ].join("::"),
   () => {
-    baselineIndex.value = 0;
+    baselineIndex.value = defaultBaselineIndex.value;
   },
+  { immediate: true },
 );
 
 const hasPoints = computed(() => props.dates.length > 0 && props.series.some((item) => item.values?.length));
 const baselineDate = computed(() => props.dates[baselineIndex.value] || props.dates[0] || "");
+const plottedSeries = computed(() => props.series.map((item) => ({
+  ...item,
+  values: rebaseSeriesValues(
+    item.rawValues || item.values || [],
+    view.value,
+    baselineIndex.value,
+    item.copies || [],
+  ),
+})));
 
 function plotValues() {
   const values = [];
-  for (const item of props.series) {
+  for (const item of plottedSeries.value) {
     for (const value of item.values || []) {
       values.push(Number(value) || 0);
     }
@@ -166,10 +189,19 @@ const scaleMax = computed(() => Math.max(
   scaleMin.value + 1,
 ));
 
-function xFor(index) {
-  const count = Math.max(props.dates.length - 1, 1);
-  return padding.value.left + (index / count) * plotWidth.value;
+function xForFraction(fraction) {
+  return padding.value.left + fraction * plotWidth.value;
 }
+
+function xFor(index) {
+  return xForFraction(historyDateFraction(props.dates, index));
+}
+
+const xTicks = computed(() => historyVisibleCalendarTicks(
+  props.dates,
+  plotWidth.value,
+  padding.value,
+));
 
 function yFor(value) {
   const amount = Number(value) || 0;
@@ -180,22 +212,13 @@ function yFor(value) {
   return padding.value.top + plotHeight.value - ((amount - scaleMin.value) / range) * plotHeight.value;
 }
 
-function copyChangedAt(copies, index) {
-  if (index <= 0) {
-    return false;
-  }
-  const current = Number(copies?.[index]) || 0;
-  const previous = Number(copies?.[index - 1]) || 0;
-  return current !== previous;
-}
-
 function linePaths(item) {
   const values = item?.values || [];
   const paths = [];
   let commands = [];
   values.forEach((value, index) => {
     const point = `${xFor(index)} ${yFor(value)}`;
-    if (index === 0 || copyChangedAt(item.copies, index)) {
+    if (index === 0 || historyCopyChangedAt(item.copies, index)) {
       if (commands.length) {
         paths.push(commands.join(" "));
       }
@@ -218,16 +241,6 @@ function formatPlot(value) {
   return formatHistoryPlotValue(value, view.value);
 }
 
-function formatX(date, index) {
-  if (!date) {
-    return "";
-  }
-  const show = index === 0
-    || index === props.dates.length - 1
-    || (props.dates.length > 2 && index === Math.floor((props.dates.length - 1) / 2));
-  return show ? date : "";
-}
-
 function seriesColor(index) {
   return TYPE_CHART_COLORS[index % TYPE_CHART_COLORS.length];
 }
@@ -243,30 +256,44 @@ function openSeries(item) {
   }
 }
 
+function seriesRawValues(item) {
+  return item?.rawValues || item?.values || [];
+}
+
+function seriesLegendValue(item) {
+  const plotted = rebaseSeriesValues(
+    seriesRawValues(item),
+    view.value,
+    baselineIndex.value,
+    item.copies || [],
+  );
+  return plotted.at(-1);
+}
+
 function seriesChange(item) {
-  if (
-    view.value.metric === "change"
-    && view.value.scale === "relative"
-    && baselineIndex.value === 0
-  ) {
+  if (view.value.metric === "change" && view.value.scale === "relative") {
     return "";
   }
-  const values = item?.rawValues || item?.values || [];
+  const values = seriesRawValues(item);
   if (!values.length) {
     return "";
   }
-  const last = values.at(-1);
-  const from = Math.min(Math.max(baselineIndex.value, 0), values.length - 1);
-  const first = values.slice(from).find((value) => value != null && Number(value) !== 0)
-    ?? values[from];
-  return formatPercentChange(
-    last == null || first == null ? null : Number(last) - Number(first),
-    first,
-  ).trim();
+  const first = historyBaselineValue(values, baselineIndex.value);
+  const delta = view.value.metric === "change"
+    ? rebaseSeriesValues(
+      values,
+      { metric: "change", scale: "absolute" },
+      baselineIndex.value,
+      item.copies || [],
+    ).at(-1)
+    : (values.at(-1) == null || first == null ? null : Number(values.at(-1)) - Number(first));
+  return formatPercentChange(delta, first).trim();
 }
 
 function selectBaseline(dot) {
-  baselineIndex.value = baselineIndex.value === dot.index ? 0 : dot.index;
+  baselineIndex.value = baselineIndex.value === dot.index
+    ? defaultBaselineIndex.value
+    : dot.index;
 }
 
 function copyDeltaLabel(delta) {
@@ -281,7 +308,7 @@ function copyDeltaLabel(delta) {
 
 const dots = computed(() => {
   const items = [];
-  props.series.forEach((item, seriesIndex) => {
+  plottedSeries.value.forEach((item, seriesIndex) => {
     (item.values || []).forEach((value, index) => {
       const raw = item.rawValues || item.values || [];
       const previousRaw = index > 0 ? raw[index - 1] : null;
@@ -390,16 +417,16 @@ const tooltipStyle = computed(() => {
             {{ formatY(tick) }}
           </text>
           <text
-            v-for="(date, index) in dates"
-            :key="`x-${date}-${index}`"
+            v-for="tick in xTicks"
+            :key="tick.key"
             class="breakdown-history-axis"
-            :x="xFor(index)"
+            :x="xForFraction(tick.fraction)"
             :y="height - 10"
-            text-anchor="middle"
+            :text-anchor="tick.anchor"
           >
-            {{ formatX(date, index) }}
+            {{ tick.label }}
           </text>
-          <template v-for="(item, index) in series" :key="item.id">
+          <template v-for="(item, index) in plottedSeries" :key="item.id">
             <path
               v-for="(path, pathIndex) in linePaths(item)"
               :key="`${item.id}-${pathIndex}`"
@@ -471,7 +498,8 @@ const tooltipStyle = computed(() => {
           <span class="breakdown-history-tooltip-hint">Click to measure % from here</span>
         </div>
       </Teleport>
-      <p v-if="baselineIndex > 0 && baselineDate" class="breakdown-history-baseline">
+      <p v-if="baselineDate" class="breakdown-history-baseline">
+        <StatsIcon name="history" />
         % from {{ baselineDate }}
       </p>
       <ul class="breakdown-history-legend">
@@ -487,7 +515,7 @@ const tooltipStyle = computed(() => {
           </button>
           <span v-else>{{ item.label }}</span>
           <strong>
-            {{ formatPlot(item.values.at(-1)) }}
+            {{ formatPlot(seriesLegendValue(item)) }}
             <span v-if="seriesChange(item)" class="breakdown-history-change">{{ seriesChange(item) }}</span>
           </strong>
         </li>

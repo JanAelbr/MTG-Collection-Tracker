@@ -1,7 +1,6 @@
 import { formatEuro, formatProfit, setShortName } from "./format.js";
 import { profileLocalStorage } from "./profileStorage.js";
 
-export const HISTORY_TOP_N = 3;
 export const HISTORY_TOP_SERIES = "top";
 export const HISTORY_METRIC_VALUE = "value";
 export const HISTORY_METRIC_CHANGE = "change";
@@ -37,29 +36,93 @@ export function saveHistoryView(storageKey, view) {
   profileLocalStorage.setItem(`${storageKey}:view`, JSON.stringify(normalizeHistoryView(view)));
 }
 
-export function rebaseSeriesValues(values, { metric, scale } = normalizeHistoryView(null)) {
+export function historyCopyChangedAt(copies, index) {
+  if (index <= 0) {
+    return false;
+  }
+  const current = Number(copies?.[index]) || 0;
+  const previous = Number(copies?.[index - 1]) || 0;
+  return current !== previous;
+}
+
+/** First snapshot of the current copy-count stretch: the last copy-change marker, or the start. */
+export function historyDefaultBaselineIndex(series = [], dateCount = 0) {
+  const count = Math.max(Number(dateCount) || 0, 0);
+  let lastChange = -1;
+  for (const item of series || []) {
+    const copies = item?.copies || [];
+    const n = count || copies.length;
+    for (let index = 1; index < n; index += 1) {
+      if (historyCopyChangedAt(copies, index)) {
+        lastChange = Math.max(lastChange, index);
+      }
+    }
+  }
+  return lastChange < 0 ? 0 : lastChange;
+}
+
+export function historyBaselineValue(values, baselineIndex = 0) {
+  const nums = values || [];
+  if (!nums.length) {
+    return null;
+  }
+  const from = Math.min(Math.max(Number(baselineIndex) || 0, 0), nums.length - 1);
+  const found = nums.slice(from).find((value) => value != null && Number(value) !== 0);
+  if (found != null) {
+    return Number(found);
+  }
+  const at = nums[from];
+  return at == null || Number.isNaN(Number(at)) ? null : Number(at);
+}
+
+function historyMarketChangeTotals(values, copies) {
+  const totals = [];
+  let sum = 0;
+  for (let index = 0; index < values.length; index += 1) {
+    if (index > 0 && !historyCopyChangedAt(copies, index)) {
+      sum += values[index] - values[index - 1];
+    }
+    totals.push(sum);
+  }
+  return totals;
+}
+
+export function rebaseSeriesValues(
+  values,
+  { metric, scale } = normalizeHistoryView(null),
+  baselineIndex = 0,
+  copies = [],
+) {
   const nums = (values || []).map((value) => Number(value) || 0);
   const { metric: kind, scale: unit } = normalizeHistoryView({ metric, scale });
   if (kind === HISTORY_METRIC_VALUE && unit === HISTORY_SCALE_ABSOLUTE) {
     return nums;
   }
+  const from = nums.length
+    ? Math.min(Math.max(Number(baselineIndex) || 0, 0), nums.length - 1)
+    : 0;
   if (kind === HISTORY_METRIC_VALUE) {
-    const base = nums.find((value) => value !== 0);
+    const base = nums.slice(from).find((value) => value !== 0) ?? nums.find((value) => value !== 0);
     if (base == null) {
       return nums.map(() => 0);
     }
     return nums.map((value) => (value / base) * 100);
   }
-  const baseIndex = nums.findIndex((value) => value !== 0);
+  const relativeBaseIndex = nums.slice(from).findIndex((value) => value !== 0);
+  const baseIndex = relativeBaseIndex < 0
+    ? nums.findIndex((value) => value !== 0)
+    : from + relativeBaseIndex;
   if (baseIndex < 0) {
     return nums.map(() => 0);
   }
   const base = nums[baseIndex];
-  return nums.map((value, index) => {
-    if (index < baseIndex) {
+  const marketTotals = historyMarketChangeTotals(nums, copies);
+  const marketBase = marketTotals[baseIndex] || 0;
+  return nums.map((_, index) => {
+    if (from <= 0 && index < baseIndex) {
       return 0;
     }
-    const delta = value - base;
+    const delta = marketTotals[index] - marketBase;
     return unit === HISTORY_SCALE_ABSOLUTE ? delta : (delta / base) * 100;
   });
 }
@@ -118,6 +181,157 @@ export function historyPlotFromZero(view) {
 
 export function seriesValue(row) {
   return Number(row?.current) || 0;
+}
+
+const HISTORY_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const HISTORY_TICK_EDGE_GAP = 0.2;
+const HISTORY_MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function historyDateTime(date) {
+  const match = HISTORY_DATE_PATTERN.exec(String(date || "").trim());
+  if (!match) {
+    return null;
+  }
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function historyDateRange(dates) {
+  const times = (dates || []).map(historyDateTime);
+  const start = times[0];
+  const end = times[times.length - 1];
+  if (start == null || end == null || end <= start || times.some((time) => time == null)) {
+    return null;
+  }
+  return { times, start, end };
+}
+
+/** Position a snapshot on the axis by calendar date, so pruned gaps keep their real width. */
+export function historyDateFraction(dates, index) {
+  const range = historyDateRange(dates);
+  if (!range) {
+    const count = Math.max((dates || []).length - 1, 1);
+    return index / count;
+  }
+  const time = range.times[index];
+  if (time == null) {
+    return 0;
+  }
+  return (time - range.start) / (range.end - range.start);
+}
+
+function monthStartLabel(time, includeYear) {
+  const date = new Date(time);
+  const month = HISTORY_MONTH_LABELS[date.getUTCMonth()] || "";
+  return includeYear ? `${month} ${date.getUTCFullYear()}` : month;
+}
+
+export function historyCalendarTicks(dates) {
+  const list = dates || [];
+  if (!list.length) {
+    return [];
+  }
+  const range = historyDateRange(list);
+  if (!range) {
+    const last = list.length - 1;
+    const indexes = last <= 0 ? [0] : last === 1 ? [0, 1] : [0, Math.floor(last / 2), last];
+    return indexes.map((index) => ({
+      key: `${list[index]}-${index}`,
+      label: list[index],
+      fraction: historyDateFraction(list, index),
+      anchor: index === 0 ? "start" : index === last ? "end" : "middle",
+    }));
+  }
+
+  const ticks = [{
+    key: `start-${list[0]}`,
+    label: list[0],
+    fraction: 0,
+    anchor: "start",
+  }];
+  const startDate = new Date(range.start);
+  const endDate = new Date(range.end);
+  const includeYear = startDate.getUTCFullYear() !== endDate.getUTCFullYear();
+  let cursor = Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, 1);
+  while (cursor < range.end) {
+    const fraction = (cursor - range.start) / (range.end - range.start);
+    if (fraction > HISTORY_TICK_EDGE_GAP && fraction < 1 - HISTORY_TICK_EDGE_GAP) {
+      const label = monthStartLabel(cursor, includeYear);
+      ticks.push({
+        key: `month-${label}-${cursor}`,
+        label,
+        fraction,
+        anchor: "middle",
+      });
+    }
+    const next = new Date(cursor);
+    cursor = Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 1);
+  }
+  ticks.push({
+    key: `end-${list[list.length - 1]}`,
+    label: list[list.length - 1],
+    fraction: 1,
+    anchor: "end",
+  });
+  return ticks;
+}
+
+const HISTORY_TICK_CHAR_PX = 6.2;
+const HISTORY_TICK_GAP_PX = 6;
+
+function historyTickSpan(tick, plotWidth, left) {
+  const x = left + tick.fraction * plotWidth;
+  const width = String(tick.label || "").length * HISTORY_TICK_CHAR_PX;
+  if (tick.anchor === "start") {
+    return { start: x, end: x + width };
+  }
+  if (tick.anchor === "end") {
+    return { start: x - width, end: x };
+  }
+  return { start: x - width / 2, end: x + width / 2 };
+}
+
+function shortHistoryDateLabel(date) {
+  const match = HISTORY_DATE_PATTERN.exec(String(date || "").trim());
+  if (!match) {
+    return date;
+  }
+  const month = HISTORY_MONTH_LABELS[Number(match[2]) - 1] || match[2];
+  return `${Number(match[3])} ${month}`;
+}
+
+/** Drop interior month labels that would collide with the endpoint dates on a narrow plot. */
+export function historyVisibleCalendarTicks(dates, plotWidth, padding = {}) {
+  const ticks = historyCalendarTicks(dates);
+  if (!ticks.length) {
+    return ticks;
+  }
+  const left = Number(padding.left) || 0;
+  const width = Math.max(Number(plotWidth) || 0, 1);
+  const kept = [ticks[0]];
+  const end = ticks[ticks.length - 1];
+  if (ticks.length > 2) {
+    const endSpan = historyTickSpan(end, width, left);
+    for (const tick of ticks.slice(1, -1)) {
+      const span = historyTickSpan(tick, width, left);
+      const prev = historyTickSpan(kept[kept.length - 1], width, left);
+      if (span.start >= prev.end + HISTORY_TICK_GAP_PX && span.end + HISTORY_TICK_GAP_PX <= endSpan.start) {
+        kept.push(tick);
+      }
+    }
+  }
+  if (ticks.length > 1) {
+    kept.push(end);
+  }
+  const firstSpan = historyTickSpan(kept[0], width, left);
+  const lastSpan = historyTickSpan(kept[kept.length - 1], width, left);
+  if (kept.length > 1 && firstSpan.end + HISTORY_TICK_GAP_PX > lastSpan.start) {
+    return kept.map((tick, index) => (
+      index === 0 || index === kept.length - 1
+        ? { ...tick, label: shortHistoryDateLabel(tick.label) }
+        : tick
+    ));
+  }
+  return kept;
 }
 
 export function formatArtStyleSeriesLabel(id, label = "") {
@@ -194,6 +408,11 @@ function rawValuesFromIndexes(indexes, seriesId) {
   return indexes.map((byId) => seriesValue(byId.get(id)));
 }
 
+function rawCopiesFromIndexes(indexes, seriesId) {
+  const id = String(seriesId || "");
+  return indexes.map((byId) => Number(byId.get(id)?.copies) || 0);
+}
+
 function plotAmountsFromIndexes(indexes, seriesIds, view) {
   const amounts = new Map();
   for (const seriesId of seriesIds) {
@@ -201,7 +420,12 @@ function plotAmountsFromIndexes(indexes, seriesIds, view) {
     if (amounts.has(id)) {
       continue;
     }
-    const values = rebaseSeriesValues(rawValuesFromIndexes(indexes, id), view);
+    const values = rebaseSeriesValues(
+      rawValuesFromIndexes(indexes, id),
+      view,
+      0,
+      rawCopiesFromIndexes(indexes, id),
+    );
     amounts.set(id, values.length ? values[values.length - 1] : 0);
   }
   return amounts;
@@ -231,13 +455,8 @@ export function groupArtStyleSeriesOptions(points = [], view) {
       }
     }
   }
-  const top = [];
   const groups = new Map();
   for (const item of options) {
-    if (item.id === HISTORY_TOP_SERIES) {
-      top.push(item);
-      continue;
-    }
     const parsed = parseArtStyleSeriesId(item.id, item.label);
     const setCode = parsed.setCode || "";
     const bucket = groups.get(setCode) || {
@@ -260,7 +479,6 @@ export function groupArtStyleSeriesOptions(points = [], view) {
     groups.set(setCode, bucket);
   }
   return {
-    top,
     groups: [...groups.values()].sort((left, right) => (
       right.value - left.value || left.label.localeCompare(right.label)
     )),
@@ -279,10 +497,7 @@ export function seriesPickerOptions(points, source, view) {
       const delta = right.value - left.value;
       return delta || left.label.localeCompare(right.label);
     });
-  return [
-    { id: HISTORY_TOP_SERIES, label: `Top ${HISTORY_TOP_N}`, value: null },
-    ...named,
-  ];
+  return named;
 }
 
 export function appendLiveHistoryPoint(points = [], stats) {
@@ -321,7 +536,7 @@ function withPlotValues(series, view) {
     return {
       ...item,
       rawValues,
-      values: rebaseSeriesValues(rawValues, plot),
+      values: rebaseSeriesValues(rawValues, plot, 0, item.copies || []),
     };
   });
 }
@@ -331,7 +546,6 @@ export function buildHistoryChartView(
   {
     source = "all",
     series = HISTORY_TOP_SERIES,
-    topN = HISTORY_TOP_N,
     metric = HISTORY_METRIC_VALUE,
     scale = HISTORY_SCALE_ABSOLUTE,
   } = {},
@@ -364,7 +578,7 @@ export function buildHistoryChartView(
         const delta = (amounts.get(String(right.id)) ?? 0) - (amounts.get(String(left.id)) ?? 0);
         return delta || left.label.localeCompare(right.label);
       })
-      .slice(0, topN);
+      .slice(0, 1);
   }
 
   return {

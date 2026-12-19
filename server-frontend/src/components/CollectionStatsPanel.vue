@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import LoadingIndicator from "./LoadingIndicator.vue";
 import GalleryLoadingOverlay from "./GalleryLoadingOverlay.vue";
 import CollectionSetLink from "./CollectionSetLink.vue";
+import StatsIcon from "./StatsIcon.vue";
 import StatsRarityChart from "./StatsRarityChart.vue";
 import {
   completionPercent,
@@ -58,6 +59,20 @@ function setRowLabel(code) {
 function setIconForCode(code) {
   const set = props.sets.find((item) => item.setCode === code);
   return resolveSetIconUri(set || { setCode: code });
+}
+
+const failedSetIcons = ref({});
+
+function showSetImage(code) {
+  return Boolean(setIconForCode(code)) && !failedSetIcons.value[code];
+}
+
+function markSetIconFailed(code) {
+  const key = String(code || "");
+  if (!key || failedSetIcons.value[key]) {
+    return;
+  }
+  failedSetIcons.value = { ...failedSetIcons.value, [key]: true };
 }
 
 function profitClass(value) {
@@ -513,9 +528,9 @@ function setPrimaryMetric(metric) {
           aria-label="Every owned card has a current market price"
           title="Every owned card has a current market price"
         >
-          <span>Pricing</span>
+          <span class="stats-card-label"><StatsIcon name="check" />Pricing</span>
           <strong class="stats-healthy-tile-value">
-            <span class="stats-health-check" aria-hidden="true">✓</span>
+            <StatsIcon name="check" />
           </strong>
         </div>
         <button
@@ -525,30 +540,37 @@ function setPrimaryMetric(metric) {
           title="Show cards with no current market price"
           @click="openUnknownModal"
         >
-          <span>Unknown value</span>
+          <span class="stats-card-label"><StatsIcon name="warning" />Unknown value</span>
           <strong>{{ formatEuro(stats.unknownInvested) }}</strong>
           <span class="stats-card-subtext">
             {{ stats.unknownCount }} {{ stats.unknownCount === 1 ? "card" : "cards" }}
           </span>
         </button>
-        <div class="stats-card">
-          <span>Current value</span>
+        <div class="stats-card stats-card-value">
+          <span class="stats-card-label"><StatsIcon name="value" />Current value</span>
           <strong>{{ formatEuro(stats.current) }}</strong>
         </div>
-        <div v-if="showInvestedTile" class="stats-card">
-          <span>Invested</span>
+        <div v-if="showInvestedTile" class="stats-card stats-card-invested">
+          <span class="stats-card-label"><StatsIcon name="invested" />Invested</span>
           <strong>{{ formatEuro(stats.invested) }}</strong>
         </div>
-        <div v-if="showProfitTile" class="stats-card">
-          <span>Profit / loss</span>
+        <div
+          v-if="showProfitTile"
+          class="stats-card stats-card-profit"
+          :class="{ 'is-loss': Number(stats.profit) < 0 }"
+        >
+          <span class="stats-card-label">
+            <StatsIcon :name="Number(stats.profit) < 0 ? 'loss' : 'profit'" />
+            Profit / loss
+          </span>
           <strong :class="profitClass(stats.profit)">{{ formatProfit(stats.profit) }}</strong>
         </div>
-        <div v-if="showRoiTile" class="stats-card">
-          <span>ROI</span>
+        <div v-if="showRoiTile" class="stats-card stats-card-roi">
+          <span class="stats-card-label"><StatsIcon name="roi" />ROI</span>
           <strong>{{ formatRoi(stats.profit, stats.invested) }}</strong>
         </div>
-        <div class="stats-card">
-          <span>Owned</span>
+        <div class="stats-card stats-card-owned">
+          <span class="stats-card-label"><StatsIcon name="owned" />Owned</span>
           <strong>{{ stats.ownedCount ?? 0 }}</strong>
         </div>
       </div>
@@ -558,7 +580,10 @@ function setPrimaryMetric(metric) {
         class="table-panel stats-rarity-panel"
         aria-label="Owned by rarity"
       >
-        <h2>Owned by rarity</h2>
+        <h2 class="stats-heading-with-icon">
+          <StatsIcon name="rarity" />
+          Owned by rarity
+        </h2>
         <p class="stats-rarity-intro">
           Completion slots you own versus the full set catalog, by rarity.
         </p>
@@ -585,7 +610,10 @@ function setPrimaryMetric(metric) {
           >
             <div class="stats-unknown-modal-head">
               <div>
-                <h3 id="stats-unknown-modal-title">Unknown value</h3>
+                <h3 id="stats-unknown-modal-title" class="stats-heading-with-icon">
+                  <StatsIcon name="warning" />
+                  Unknown value
+                </h3>
                 <p class="stats-unknown-intro">
                   These owned cards have no current market price.
                   Total invested: {{ formatEuro(stats.unknownInvested) }}.
@@ -625,19 +653,23 @@ function setPrimaryMetric(metric) {
                           @click="onSelectSet(unknownCardSetCode(card)); closeUnknownModal()"
                         >
                           <img
-                            v-if="setIconForCode(unknownCardSetCode(card))"
+                            v-if="showSetImage(unknownCardSetCode(card))"
                             :src="setIconForCode(unknownCardSetCode(card))"
                             alt=""
                             class="stats-set-icon"
+                            @error="markSetIconFailed(unknownCardSetCode(card))"
                           >
+                          <StatsIcon v-else name="set" />
                         </button>
                         <span v-else class="stats-set-drill-icon" aria-hidden="true">
                           <img
-                            v-if="setIconForCode(unknownCardSetCode(card))"
+                            v-if="showSetImage(unknownCardSetCode(card))"
                             :src="setIconForCode(unknownCardSetCode(card))"
                             alt=""
                             class="stats-set-icon"
+                            @error="markSetIconFailed(unknownCardSetCode(card))"
                           >
+                          <StatsIcon v-else name="set" />
                         </span>
                         <CollectionSetLink
                           :set-code="unknownCardSetCode(card)"
@@ -667,7 +699,10 @@ function setPrimaryMetric(metric) {
         :aria-label="showSetBreakdown ? 'By set' : 'By art style'"
       >
         <div class="stats-breakdown-header">
-          <h2>{{ showSetBreakdown ? "By set" : "By art style" }}</h2>
+          <h2 class="stats-heading-with-icon">
+            <StatsIcon :name="showSetBreakdown ? 'set' : 'art'" />
+            {{ showSetBreakdown ? "By set" : "By art style" }}
+          </h2>
           <div class="stats-breakdown-controls">
             <div class="button-group stats-metric-toggle" role="group" aria-label="Primary metric">
               <button
@@ -677,6 +712,7 @@ function setPrimaryMetric(metric) {
                 :aria-pressed="isValuePrimary"
                 @click="setPrimaryMetric('value')"
               >
+                <StatsIcon name="value" />
                 Value
               </button>
               <button
@@ -686,6 +722,7 @@ function setPrimaryMetric(metric) {
                 :aria-pressed="!isValuePrimary"
                 @click="setPrimaryMetric('completion')"
               >
+                <StatsIcon name="collected" />
                 Collected
               </button>
             </div>
@@ -696,6 +733,7 @@ function setPrimaryMetric(metric) {
               :aria-pressed="showFinances"
               @click="showFinances = !showFinances"
             >
+              <StatsIcon name="finance" />
               {{ showFinances ? "Hide finances" : "Show finances" }}
             </button>
           </div>
@@ -733,19 +771,23 @@ function setPrimaryMetric(metric) {
                 @click.stop="onSelectSet(row.setCode)"
               >
                 <img
-                  v-if="setIconForCode(row.setCode)"
+                  v-if="showSetImage(row.setCode)"
                   :src="setIconForCode(row.setCode)"
                   alt=""
                   class="stats-set-icon"
+                  @error="markSetIconFailed(row.setCode)"
                 >
+                <StatsIcon v-else name="set" />
               </button>
               <span v-else class="stats-set-drill-icon" aria-hidden="true">
                 <img
-                  v-if="setIconForCode(row.setCode)"
+                  v-if="showSetImage(row.setCode)"
                   :src="setIconForCode(row.setCode)"
                   alt=""
                   class="stats-set-icon"
+                  @error="markSetIconFailed(row.setCode)"
                 >
+                <StatsIcon v-else name="set" />
               </span>
               <CollectionSetLink
                 :set-code="row.setCode"
@@ -769,12 +811,14 @@ function setPrimaryMetric(metric) {
               <span class="stats-breakdown-secondary">{{ secondaryLine(row) }}</span>
               <template v-if="showFinanceColumns">
                 <span class="stats-breakdown-finance">
-                  Inv {{ formatEuro(row.invested) }}
+                  <StatsIcon name="invested" />
+                  {{ formatEuro(row.invested) }}
                 </span>
                 <span
                   class="stats-breakdown-finance"
                   :class="profitClass(row.profit)"
                 >
+                  <StatsIcon :name="Number(row.profit) < 0 ? 'loss' : 'profit'" />
                   {{ formatProfit(row.profit) }}
                 </span>
               </template>
@@ -788,6 +832,7 @@ function setPrimaryMetric(metric) {
           :aria-expanded="setBreakdownExpanded"
           @click="setBreakdownExpanded = !setBreakdownExpanded"
         >
+          <StatsIcon :name="setBreakdownExpanded ? 'chevronUp' : 'chevronDown'" />
           {{ setBreakdownExpanded
             ? "Show top 5"
             : `Show all ${setBreakdownRows.length} sets` }}
@@ -801,6 +846,17 @@ function setPrimaryMetric(metric) {
             class="stats-breakdown-row"
           >
             <div class="stats-breakdown-identity">
+              <span class="stats-set-drill-icon" aria-hidden="true">
+                <img
+                  v-if="showSetImage(row.setCode)"
+                  :src="setIconForCode(row.setCode)"
+                  alt=""
+                  class="stats-set-icon"
+                  @error="markSetIconFailed(row.setCode)"
+                >
+                <StatsIcon v-else name="set" />
+              </span>
+              <StatsIcon name="art" />
               <RouterLink
                 :to="collectionLinkForArtStyle(row)"
                 class="stats-art-drill"
@@ -824,12 +880,14 @@ function setPrimaryMetric(metric) {
               <span class="stats-breakdown-secondary">{{ secondaryLine(row) }}</span>
               <template v-if="showFinanceColumns">
                 <span class="stats-breakdown-finance">
-                  Inv {{ formatEuro(row.invested) }}
+                  <StatsIcon name="invested" />
+                  {{ formatEuro(row.invested) }}
                 </span>
                 <span
                   class="stats-breakdown-finance"
                   :class="profitClass(row.profit)"
                 >
+                  <StatsIcon :name="Number(row.profit) < 0 ? 'loss' : 'profit'" />
                   {{ formatProfit(row.profit) }}
                 </span>
               </template>

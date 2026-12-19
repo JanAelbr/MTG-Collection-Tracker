@@ -6,7 +6,12 @@ import {
   HISTORY_TOP_SERIES,
   buildHistoryChartView,
   groupArtStyleSeriesOptions,
+  historyCalendarTicks,
+  historyDateFraction,
+  historyVisibleCalendarTicks,
+  historyDefaultBaselineIndex,
   historySourceOptions,
+  rebaseSeriesValues,
   seriesPickerOptions,
   topArtStyleMoversFromHistory,
   topArtStyleRisersFromHistory,
@@ -61,6 +66,14 @@ describe("normalizeBreakdownCharts", () => {
     expect(charts[3]).toMatchObject({ id: "storage-value", series: HISTORY_TOP_SERIES });
   });
 
+  it("replaces a saved top series with the first named series", () => {
+    const charts = normalizeBreakdownCharts(
+      [{ id: "set-value", source: "set", series: HISTORY_TOP_SERIES }],
+      { sources, history: { points } },
+    );
+    expect(charts[1]).toMatchObject({ source: "set", series: "LTR" });
+  });
+
   it("ignores extras and preserves dedicated series", () => {
     const charts = normalizeBreakdownCharts(
       [
@@ -100,9 +113,9 @@ describe("buildHistoryChartView", () => {
     expect(view.series[0].values[1]).toBeCloseTo(137.5);
   });
 
-  it("keeps the top storage locations by latest value", () => {
+  it("defaults storage to the highest-value location", () => {
     const view = buildHistoryChartView(points, { source: "storage" });
-    expect(view.series.map((item) => item.id)).toEqual(["binder:ltr", "storage:general"]);
+    expect(view.series.map((item) => item.id)).toEqual(["binder:ltr"]);
     expect(view.series[0].values).toEqual([60, 90]);
   });
 
@@ -119,14 +132,12 @@ describe("buildHistoryChartView", () => {
     const view = buildHistoryChartView(points, { source: "artStyle" });
     expect(view.series.map((item) => item.label)).toEqual([
       "LTR Showcase",
-      "MH3 Showcase",
     ]);
     expect(seriesPickerOptions(points, "set").map((item) => item.id)).toEqual([
-      HISTORY_TOP_SERIES,
       "LTR",
       "LTC",
     ]);
-    expect(seriesPickerOptions(points, "artStyle")[1]).toMatchObject({
+    expect(seriesPickerOptions(points, "artStyle")[0]).toMatchObject({
       id: "LTR|Showcase",
       label: "LTR Showcase",
     });
@@ -160,7 +171,6 @@ describe("buildHistoryChartView", () => {
       },
     ];
     const grouped = groupArtStyleSeriesOptions(groupedPoints);
-    expect(grouped.top.map((item) => item.id)).toEqual([HISTORY_TOP_SERIES]);
     expect(grouped.groups.map((group) => group.setCode)).toEqual(["MH3", "LTR"]);
     expect(grouped.groups[0].label).toBe("Modern Horizons 3");
     expect(grouped.groups[1].items.map((item) => item.styleLabel)).toEqual([
@@ -174,7 +184,6 @@ describe("buildHistoryChartView", () => {
       metric: "value",
       scale: "relative",
     }).map((item) => item.id)).toEqual([
-      HISTORY_TOP_SERIES,
       "LTC",
       "LTR",
     ]);
@@ -198,7 +207,7 @@ describe("buildHistoryChartView", () => {
       metric: "change",
       scale: "absolute",
     });
-    expect(view.series[0].values).toEqual([0, 30, 8]);
+    expect(view.series[0].values).toEqual([0, 0, -22]);
   });
 
   it("plots relative change as the cumulative percent from the first price", () => {
@@ -220,8 +229,8 @@ describe("buildHistoryChartView", () => {
       scale: "relative",
     });
     expect(view.series[0].values[0]).toBe(0);
-    expect(view.series[0].values[1]).toBeCloseTo(37.5);
-    expect(view.series[0].values[2]).toBeCloseTo(10);
+    expect(view.series[0].values[1]).toBe(0);
+    expect(view.series[0].values[2]).toBeCloseTo(-27.5);
   });
 
   it("ranks top series by cumulative relative change", () => {
@@ -230,9 +239,57 @@ describe("buildHistoryChartView", () => {
       metric: "change",
       scale: "relative",
     });
-    expect(view.series.map((item) => item.id)).toEqual(["LTC", "LTR"]);
-    expect(view.series[0].values).toEqual([0, 50]);
-    expect(view.series[1].values[1]).toBeCloseTo(37.5);
+    expect(view.series.map((item) => item.id)).toEqual(["LTC"]);
+    expect(view.series[0].values).toEqual([0, 0]);
+  });
+
+  it("ignores value jumps on copy-change days when plotting change", () => {
+    const view = buildHistoryChartView([
+      {
+        date: "2026-09-14",
+        copies: 10,
+        current: 100,
+        sets: [{ id: "SLD", label: "Secret Lair Drop", copies: 10, current: 100 }],
+      },
+      {
+        date: "2026-10-11",
+        copies: 20,
+        current: 250,
+        sets: [{ id: "SLD", label: "Secret Lair Drop", copies: 20, current: 250 }],
+      },
+      {
+        date: "2026-10-12",
+        copies: 20,
+        current: 244,
+        sets: [{ id: "SLD", label: "Secret Lair Drop", copies: 20, current: 244 }],
+      },
+    ], {
+      source: "set",
+      series: "SLD",
+      metric: "change",
+      scale: "absolute",
+    });
+    expect(view.series[0].values).toEqual([0, 0, -6]);
+    expect(seriesPickerOptions([
+      {
+        date: "2026-09-14",
+        copies: 10,
+        current: 100,
+        sets: [{ id: "SLD", label: "Secret Lair Drop", copies: 10, current: 100 }],
+      },
+      {
+        date: "2026-10-11",
+        copies: 20,
+        current: 250,
+        sets: [{ id: "SLD", label: "Secret Lair Drop", copies: 20, current: 250 }],
+      },
+      {
+        date: "2026-10-12",
+        copies: 20,
+        current: 244,
+        sets: [{ id: "SLD", label: "Secret Lair Drop", copies: 20, current: 244 }],
+      },
+    ], "set", { metric: "change", scale: "absolute" })[0].value).toBe(-6);
   });
 });
 
@@ -310,6 +367,76 @@ describe("topArtStyleRisersFromHistory", () => {
       .toEqual(["LTR|A", "LTR|B"]);
     expect(topArtStyleRisersFromHistory(mixed, { scale: "absolute" }).map((item) => item.id))
       .toEqual(["LTR|B", "LTR|A"]);
+  });
+});
+
+describe("history calendar axis", () => {
+  const prunedDates = [
+    "2026-09-14",
+    "2026-09-20",
+    "2026-12-06",
+    "2026-12-07",
+    "2026-12-19",
+  ];
+
+  it("places a weekly gap wider than a one-day gap", () => {
+    const weekly = historyDateFraction(prunedDates, 2) - historyDateFraction(prunedDates, 1);
+    const daily = historyDateFraction(prunedDates, 3) - historyDateFraction(prunedDates, 2);
+    expect(weekly).toBeGreaterThan(daily * 10);
+    expect(historyDateFraction(prunedDates, 0)).toBe(0);
+    expect(historyDateFraction(prunedDates, prunedDates.length - 1)).toBe(1);
+  });
+
+  it("labels month starts between the first and last snapshot", () => {
+    expect(historyCalendarTicks(prunedDates).map((tick) => tick.label)).toEqual([
+      "2026-09-14",
+      "Nov",
+      "2026-12-19",
+    ]);
+  });
+
+  it("hides month labels that would collide on a narrow plot", () => {
+    expect(historyVisibleCalendarTicks(prunedDates, 120, { left: 64 }).map((tick) => tick.label))
+      .toEqual(["14 Sep", "19 Dec"]);
+    expect(historyVisibleCalendarTicks(prunedDates, 360, { left: 64 }).map((tick) => tick.label))
+      .toEqual(["2026-09-14", "Nov", "2026-12-19"]);
+  });
+});
+
+describe("history baseline selection", () => {
+  it("selects the last copy-change snapshot on each graph", () => {
+    expect(historyDefaultBaselineIndex([
+      { copies: [10, 10, 12, 12, 12] },
+      { copies: [4, 5, 5, 5, 5] },
+    ], 5)).toBe(2);
+    expect(historyDefaultBaselineIndex([{ copies: [8, 8, 8] }], 3)).toBe(0);
+    expect(historyDefaultBaselineIndex([{ copies: [8, 8, 9] }], 3)).toBe(2);
+  });
+
+  it("rebases change and relative values from the selected snapshot", () => {
+    expect(rebaseSeriesValues([100, 120, 150], { metric: "change", scale: "absolute" }, 1))
+      .toEqual([-20, 0, 30]);
+    const relativeChange = rebaseSeriesValues([100, 120, 150], { metric: "change", scale: "relative" }, 1);
+    expect(relativeChange[0]).toBeCloseTo(-100 / 6);
+    expect(relativeChange[1]).toBe(0);
+    expect(relativeChange[2]).toBe(25);
+    expect(rebaseSeriesValues([100, 120, 150], { metric: "value", scale: "relative" }, 1))
+      .toEqual([100 / 1.2, 100, 125]);
+  });
+
+  it("keeps change near zero across a copy-count jump", () => {
+    expect(rebaseSeriesValues(
+      [100, 250, 244],
+      { metric: "change", scale: "absolute" },
+      2,
+      [10, 20, 20],
+    )).toEqual([6, 6, 0]);
+    expect(rebaseSeriesValues(
+      [100, 250, 244],
+      { metric: "value", scale: "absolute" },
+      2,
+      [10, 20, 20],
+    )).toEqual([100, 250, 244]);
   });
 });
 

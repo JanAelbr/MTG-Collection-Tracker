@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import { api, collectionStatsPath, isApiAbortError, peekCachedGet } from "../api";
 import CollectionStatsPanel from "../components/CollectionStatsPanel.vue";
 import ConfigurableBreakdownCharts from "../components/ConfigurableBreakdownCharts.vue";
+import StatsIcon from "../components/StatsIcon.vue";
 import { STATS_HISTORY_VIEW_KEY } from "../composables/historyView";
 import { useAsyncLoad } from "../composables/useAsyncLoad";
 import { fetchPricingSettings } from "../composables/pricingSettings";
@@ -131,7 +132,10 @@ onMounted(() => {
 <template>
   <div class="home-page settings-stats-page">
     <section class="home-panel">
-      <h2>Collection stats</h2>
+      <h2 class="stats-heading-with-icon">
+        <StatsIcon name="chart" />
+        Collection stats
+      </h2>
       <p class="home-intro">
         Portfolio totals across every owned print. Open a set for per-set stats in the catalog.
         Daily snapshots (after the first price sync of the day) power the graphs below.
@@ -150,7 +154,10 @@ onMounted(() => {
     <section class="home-panel">
       <div class="settings-stats-history-head">
         <div>
-          <h2>History</h2>
+          <h2 class="stats-heading-with-icon">
+            <StatsIcon name="history" />
+            History
+          </h2>
           <p class="home-intro">
             One snapshot per UTC day. Graphs cover the whole collection, every set, art styles,
             and storage locations.
@@ -163,6 +170,7 @@ onMounted(() => {
             :disabled="pruningSnapshots || snapshotList.length < 2"
             @click="pruneHistory"
           >
+            <StatsIcon name="prune" />
             {{ pruningSnapshots ? "Pruning…" : "Prune history" }}
           </button>
           <button
@@ -171,6 +179,7 @@ onMounted(() => {
             :disabled="savingSnapshot"
             @click="updateTodaySnapshot"
           >
+            <StatsIcon name="save" />
             {{ updateSnapshotLabel }}
           </button>
         </div>
@@ -181,36 +190,43 @@ onMounted(() => {
 
       <p v-if="!hasSnapshots" class="home-meta">No saved snapshots yet.</p>
 
-      <ul v-else class="settings-breakdown-list">
-        <li
-          v-for="snapshot in snapshotList"
-          :key="snapshot.id"
-          class="settings-breakdown-row"
-        >
-          <div class="settings-breakdown-copy">
-            <strong>{{ snapshot.snapshotDate }}</strong>
-            <span>{{ formatEuro(snapshot.totals?.current) }}</span>
-            <span v-if="snapshot.note" class="settings-breakdown-note">{{ snapshot.note }}</span>
-          </div>
-          <div class="settings-breakdown-actions">
+      <section v-else class="settings-stats-snapshots" aria-label="Saved snapshots">
+        <h3 class="settings-stats-snapshots-title">
+          <StatsIcon name="snapshot" />
+          Snapshots
+          <span>{{ snapshotList.length }}</span>
+        </h3>
+        <ul class="settings-stats-snapshot-grid">
+          <li
+            v-for="snapshot in snapshotList"
+            :key="snapshot.id"
+            class="settings-stats-snapshot"
+          >
             <button
               type="button"
-              class="btn btn-secondary btn-small"
+              class="settings-stats-snapshot-open"
               :title="snapshotOptionLabel(snapshot)"
               @click="openSnapshot(snapshot)"
             >
-              View storage
+              <strong>
+                <StatsIcon name="snapshot" />
+                {{ snapshot.snapshotDate }}
+              </strong>
+              <span>{{ formatEuro(snapshot.totals?.current) }}</span>
+              <span v-if="snapshot.note" class="settings-stats-snapshot-note">{{ snapshot.note }}</span>
             </button>
             <button
               type="button"
-              class="btn btn-danger btn-small"
+              class="settings-stats-snapshot-delete"
+              :aria-label="`Delete ${snapshot.snapshotDate} snapshot`"
+              title="Delete"
               @click="removeSnapshot(snapshot)"
             >
-              Delete
+              <StatsIcon name="trash" />
             </button>
-          </div>
-        </li>
-      </ul>
+          </li>
+        </ul>
+      </section>
     </section>
   </div>
 </template>
