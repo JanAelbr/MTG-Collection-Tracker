@@ -31,6 +31,7 @@ from util.card_metadata import (
     parse_collection_color_mode,
 )
 from util.card_name_roles import load_card_name_roles_map
+from util.card_popularity import load_popularity_map, popularity_from_snapshots
 from util.price_history import (
     card_price_key,
     default_compare_date,
@@ -575,6 +576,7 @@ def _strategy_cache_key(set_code: str, compare_date: str | None, strategy: str) 
             "compareDate": compare_date or "",
             "strategy": strategy,
             "roles": "v1",
+            "popularity": "v1",
         },
         get_cache_epoch(),
     )
@@ -689,7 +691,7 @@ def _load_enriched_set(
     epoch = get_cache_epoch()
     cache_key = memory_cache.make_key(
         "reports.enriched.set",
-        {"setCode": normalized, "compareDate": selected_compare or "", "roles": "v1", "familyRoot": "v1", "finishes": "v2"},
+        {"setCode": normalized, "compareDate": selected_compare or "", "roles": "v1", "familyRoot": "v1", "finishes": "v2", "popularity": "v1"},
         epoch,
     )
     cached = memory_cache.get(cache_key)
@@ -704,6 +706,7 @@ def _load_enriched_set(
     family_root = effective_family_root(normalized, relations, known) or normalized
     cards_df = load_ranked_cards_data_for_set(normalized)
     base_cards = serialize_ranked_cards(cards_df)
+    popularity_map = load_popularity_map(conn)
     enriched = [
         _enrich_card(
             card,
@@ -714,6 +717,7 @@ def _load_enriched_set(
             compare_date=selected_compare,
             roles_by_name=name_roles,
             family_root=family_root,
+            popularity_map=popularity_map,
         )
         for card in base_cards
     ]
@@ -751,6 +755,7 @@ def _load_enriched_prints(
     known = set(relations.keys())
     cards_df = load_ranked_cards_data_for_prints(conn, prints)
     base_cards = serialize_ranked_cards(cards_df)
+    popularity_map = load_popularity_map(conn)
     enriched = []
     for card in base_cards:
         set_code = str(card.get("set_code") or "").strip().upper()
@@ -765,6 +770,7 @@ def _load_enriched_prints(
                 compare_date=selected_compare,
                 roles_by_name=roles_by_name,
                 family_root=family_root,
+                popularity_map=popularity_map,
             )
         )
     return _apply_strategy_to_cards(enriched, selected_strategy)
@@ -832,6 +838,7 @@ def _enrich_card(
     compare_date: str | None,
     roles_by_name: dict[str, list[str]] | None = None,
     family_root: str | None = None,
+    popularity_map: dict[str, dict] | None = None,
 ) -> dict:
     finish = int(card["finish"])
     values_by_strategy = values_by_strategy_for_finish(card, finish)
@@ -848,6 +855,7 @@ def _enrich_card(
     listing_price = listing_prices.get(key)
     set_code = str(card["set_code"] or "").strip().upper()
     root = (family_root or set_code).strip().upper() or set_code
+    owned = purchase_value is not None or key in owned_keys or bool(locations)
     payload = {
         "setCode": card["set_code"],
         "familyRoot": root,
@@ -871,9 +879,11 @@ def _enrich_card(
         "hasEtched": bool(card.get("has_etched")),
         **card_metadata_api(card),
         "roles": list(roles),
-        "owned": purchase_value is not None or key in owned_keys or bool(locations),
+        "owned": owned,
         "locations": locations,
     }
+    if owned:
+        payload["popularity"] = (popularity_map or {}).get(key) or popularity_from_snapshots([])
     if listing_price is not None:
         payload["listingPrice"] = listing_price
         payload["forSale"] = True

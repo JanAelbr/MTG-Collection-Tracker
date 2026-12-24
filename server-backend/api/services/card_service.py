@@ -26,6 +26,7 @@ from util.card_finishes import (
     finish_label,
     row_is_surge_foil,
 )
+from util.card_popularity import popularity_for_finish
 from util.cardmarket_prices import load_price_guide_index
 from util.card_metadata import card_image_fields, card_metadata_api
 from util.set_catalog import load_sets_catalog
@@ -126,12 +127,13 @@ def load_card_detail(
         if purchase_value is not None and current_value is not None:
             profit_loss = current_value - purchase_value
         surge_foil = row_is_surge_foil(row) and finish_id == FINISH_FOIL
-        finishes[str(finish_id)] = {
+        owned_finish = purchase_value is not None or bool(finish_locations)
+        finish_payload = {
             "finish": finish_id,
             "foil": finish_id,
             "label": finish_label(finish_id, surge_foil=surge_foil),
             "surgeFoil": surge_foil,
-            "owned": purchase_value is not None or bool(finish_locations),
+            "owned": owned_finish,
             "purchaseValue": purchase_value,
             "currentValue": current_value,
             "profitLoss": profit_loss,
@@ -141,6 +143,17 @@ def load_card_detail(
             "guidePrices": guide_prices.get(GUIDE_PRICE_GROUPS[finish_id], {}),
             "cardmarketUrl": cardmarket_url_for_finish(row, finish_id, guide) or "",
         }
+        popularity = popularity_for_finish(
+            conn,
+            normalized_set,
+            normalized_number,
+            finish_id,
+            owned=owned_finish,
+            include_changes=True,
+        )
+        if popularity is not None:
+            finish_payload["popularity"] = popularity
+        finishes[str(finish_id)] = finish_payload
 
     if not finishes:
         raise CardError("Card has no tracked finishes")

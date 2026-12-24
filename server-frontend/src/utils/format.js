@@ -1,5 +1,25 @@
 import { displayNameWithFinish } from "./finishes";
 
+export function formatSyncStamp(value, { compact = false } = {}) {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return String(value);
+  }
+  const options = {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  };
+  if (!compact) {
+    options.year = "numeric";
+  }
+  return date.toLocaleString(undefined, options);
+}
+
 export function formatEuro(value) {
   if (value == null || Number.isNaN(value)) {
     return "Unknown";

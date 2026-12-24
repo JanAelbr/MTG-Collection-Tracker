@@ -1127,15 +1127,6 @@ export const api = {
       body: JSON.stringify({ setCodes }),
     }),
 
-  getChatStatus: () => apiRequest("/chat", { notify: false }),
-
-  sendChat: (messages) =>
-    apiRequest("/chat/messages", {
-      method: "POST",
-      body: JSON.stringify({ messages }),
-      notify: false,
-    }),
-
 };
 
 

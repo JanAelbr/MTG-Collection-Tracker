@@ -14,6 +14,7 @@ from lib.db import table_exists
 from lib.config import DATA_DIR, HTTP_USER_AGENT
 from lib.run_log import get_logger
 from util.profile_demand import catalog_connection_with_demand
+from util.card_popularity import snapshot_owned_sale_averages
 from util.card_prices import (
     record_card_price,
     snapshot_owned_cardmarket_prices,
@@ -888,6 +889,8 @@ def sync_prices_from_guide(
             )
 
         if not rows:
+            if not explicit_cards:
+                snapshot_owned_sale_averages(conn, guide=guide)
             conn.commit()
             out.info("No cards with a Cardmarket URL to price.")
             report(100, "No cards with a Cardmarket URL to price", processed=0, total=0)
@@ -1060,6 +1063,8 @@ def sync_prices_from_guide(
             if force_download:
                 snapshot_owned_cardmarket_prices(conn, today)
                 out.info("Force sync: refreshed owned Cardmarket price snapshot")
+        if not explicit_cards:
+            snapshot_owned_sale_averages(conn, guide=guide)
         totals["applied"] = has_changes or cleared_unowned > 0
         totals["movers"] = _rank_price_movers(price_moves, limit=PRICE_SYNC_MOVER_LIMIT)
         totals["cards"] = list(price_moves)

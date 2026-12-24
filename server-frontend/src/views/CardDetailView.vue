@@ -7,10 +7,19 @@ import { cacheKeyFor, getCachedEntry } from "../apiCache";
 import CardPreviewDialog from "../components/CardPreviewDialog.vue";
 import CardVariantGallery from "../components/CardVariantGallery.vue";
 import CardDetailOwnershipPanel from "../components/CardDetailOwnershipPanel.vue";
+import CardPopularityBadge from "../components/CardPopularityBadge.vue";
+import CardPopularityChart from "../components/CardPopularityChart.vue";
 import CardmarketIcon from "../components/CardmarketIcon.vue";
 import ScryfallIcon from "../components/ScryfallIcon.vue";
 import { cardmarketLinkCaption, cardmarketLinksForCard } from "../utils/cardmarketUrl";
-import { formatEuro } from "../utils/format";
+import { formatEuro, formatSyncStamp } from "../utils/format";
+import {
+  formatPopularityAverageChange,
+  popularityChangeLabel,
+  popularityDetailSummary,
+  popularityHistoryPoints,
+  popularityTierLabel,
+} from "../utils/cardPopularity";
 import { priceStrategyDescription } from "../utils/priceStrategies";
 import {
   FINISH_ETCHED,
@@ -24,6 +33,7 @@ import {
 } from "../utils/finishes";
 import CollectionSetLink from "../components/CollectionSetLink.vue";
 import { fetchFavorites, useFavorites } from "../composables/favorites";
+import { savePricingSettings } from "../composables/pricingSettings";
 import { PRICE_SYNC_POLL_MS } from "../composables/startupPriceSync";
 import { catalogVisibleFamilyCodes } from "../utils/priceSyncMovers";
 import { scryfallCardUri, scryfallPrintsSearchUri } from "../utils/scryfall";
@@ -68,6 +78,22 @@ const showFoilGuidePrices = computed(() =>
 
 const showEtchedGuidePrices = computed(() =>
   card.value?.guidePriceMatrix?.rows?.some((row) => row.etched != null),
+);
+
+const selectedFinishState = computed(() => (
+  card.value?.finishes?.[String(selectedFinish.value)] || null
+));
+const selectedPopularity = computed(() => selectedFinishState.value?.popularity || null);
+const selectedFinishOwned = computed(() => Boolean(selectedFinishState.value?.owned));
+const showPopularityList = ref(false);
+const savingPriceStrategy = ref(false);
+
+const popularityStrategyLabel = computed(() => (
+  card.value?.guidePriceMatrix?.strategies?.find((item) => item.id === priceStrategy.value)?.label
+  || priceStrategy.value
+));
+const popularityChartPoints = computed(() =>
+  popularityHistoryPoints(selectedPopularity.value?.history, priceStrategy.value),
 );
 
 const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
@@ -393,6 +419,22 @@ async function maybeAutoSync(token) {
   await syncThisCard();
 }
 
+async function selectPriceStrategy(strategyId) {
+  const next = String(strategyId || "").trim();
+  if (!next || next === priceStrategy.value || savingPriceStrategy.value) {
+    return;
+  }
+  savingPriceStrategy.value = true;
+  try {
+    await savePricingSettings({ priceStrategy: next });
+    priceStrategy.value = next;
+    clearClientCache();
+    await loadCard({ background: true });
+  } finally {
+    savingPriceStrategy.value = false;
+  }
+}
+
 async function onToggleFavorite() {
   if (!card.value) {
     return;
@@ -435,10 +477,7 @@ onUnmounted(() => {
 
 <template>
   <div v-if="card" class="card-detail-page">
-    <header class="card-detail-header-bar">
-      <button type="button" class="card-detail-back" @click="router.back()">← Back</button>
-    </header>
-
+    <div class="card-detail-top">
     <section class="card-detail-panel card-detail-main">
       <div class="card-detail-image-wrap">
         <button
@@ -472,8 +511,21 @@ onUnmounted(() => {
 
       <div class="card-detail-meta">
         <div class="card-detail-title-row">
+          <button
+            type="button"
+            class="card-detail-back"
+            aria-label="Back"
+            title="Back"
+            @click="router.back()"
+          >
+            ←
+          </button>
           <h1>
             {{ card.name || `${card.setCode} #${card.collectorNumber}` }}
+            <CardPopularityBadge
+              :popularity="selectedPopularity"
+              :owned="selectedFinishOwned"
+            />
             <span
               v-if="detailLoading && !card.name"
               class="loading-spinner card-detail-inline-spinner"
@@ -492,15 +544,19 @@ onUnmounted(() => {
             {{ isCardFavorite(card, selectedFinish) ? "★" : "☆" }}
           </button>
         </div>
-        <p class="card-detail-set">
+        <p class="card-detail-identity">
           <CollectionSetLink
             :set-code="card.setCode"
             :art-style="card.artStyle || ''"
             :label="card.setLabel"
           />
+          <span aria-hidden="true">·</span>
+          <span>#{{ String(card.collectorNumber).padStart(3, "0") }}</span>
+          <template v-if="card.artStyle">
+            <span aria-hidden="true">·</span>
+            <span>{{ card.artStyle }}</span>
+          </template>
         </p>
-        <p class="card-detail-subtitle">#{{ String(card.collectorNumber).padStart(3, "0") }}</p>
-        <p v-if="card.artStyle" class="card-detail-art-style">{{ card.artStyle }}</p>
 
         <div class="card-detail-actions">
           <CardDetailOwnershipPanel
@@ -515,117 +571,210 @@ onUnmounted(() => {
           />
         </div>
       </div>
-
-      <div class="card-detail-side">
-        <div class="card-detail-guide-panel">
-          <div class="card-detail-guide-heading">
-            <h2>Cardmarket prices (EUR)</h2>
-            <span v-if="priceSyncing || (detailLoading && card.name)" class="card-detail-sync-note">
-              <span class="loading-spinner" aria-hidden="true"></span>
-              Updating
-            </span>
-            <button
-              v-else-if="priceSyncFailed"
-              type="button"
-              class="card-detail-sync-retry"
-              @click="retryCardSync"
-            >
-              Retry
-            </button>
-          </div>
-          <p
-            v-if="priceSyncMessage"
-            class="card-detail-sync-message"
-            :class="{ 'is-error': priceSyncFailed }"
-          >
-            {{ priceSyncMessage }}
-          </p>
-          <div v-if="card.guidePriceMatrix?.rows?.length" class="card-detail-guide-table-wrap">
-            <table class="card-detail-guide-table">
-              <thead>
-                <tr>
-                  <th>Strategy</th>
-                  <th v-if="showNonfoilGuidePrices">Non-foil</th>
-                  <th v-if="showFoilGuidePrices">{{ cardFinishLabel(card, FINISH_FOIL) }}</th>
-                  <th v-if="showEtchedGuidePrices">Etched</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in card.guidePriceMatrix.rows"
-                  :key="row.strategyId"
-                  :class="{ 'is-active-strategy': row.strategyId === priceStrategy }"
-                >
-                  <td>
-                    <span
-                      class="card-detail-strategy-label"
-                      :title="priceStrategyDescription(row.strategyId)"
-                    >
-                      {{ row.label }}
-                    </span>
-                  </td>
-                  <td v-if="showNonfoilGuidePrices">{{ formatEuro(row.nonfoil) }}</td>
-                  <td v-if="showFoilGuidePrices">{{ formatEuro(row.foil) }}</td>
-                  <td v-if="showEtchedGuidePrices">{{ formatEuro(row.etched) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="card-detail-external-links">
-            <a
-              v-for="link in cardmarketLinks"
-              :key="`${link.finish}-${link.url}`"
-              :href="link.url"
-              class="card-detail-external-link card-detail-cardmarket-link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <CardmarketIcon class="card-detail-external-icon" :size="16" />
-              <span>{{ cardmarketLinkCaption(link, { multiple: cardmarketLinks.length > 1 }) }}</span>
-            </a>
-            <a
-              v-if="scryfallCardLinkUrl"
-              :href="scryfallCardLinkUrl"
-              class="card-detail-external-link card-detail-scryfall-link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <ScryfallIcon class="card-detail-external-icon" :size="16" />
-              <span>View on Scryfall</span>
-            </a>
-            <a
-              v-if="scryfallPrintsLinkUrl"
-              :href="scryfallPrintsLinkUrl"
-              class="card-detail-external-link card-detail-scryfall-link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <ScryfallIcon class="card-detail-external-icon" :size="16" />
-              <span>All prints on Scryfall</span>
-            </a>
-          </div>
-        </div>
-      </div>
     </section>
 
-    <CardVariantGallery
-      v-if="showVariantGallery"
-      title="Alternative versions"
-      :cards="card.variantGallery.cards"
-      :current-index="card.variantGallery.currentIndex"
-      :finish="selectedFinish"
-      centered
-    />
+      <section class="card-detail-panel card-detail-side">
+        <div
+          class="card-detail-guide-panel"
+          :class="{ 'has-chart': selectedFinishOwned }"
+        >
+          <div class="card-detail-market-prices">
+            <div class="card-detail-side-panel">
+              <div class="card-detail-guide-heading">
+                <h2>Cardmarket prices</h2>
+                <span class="card-detail-guide-unit">EUR</span>
+                <span v-if="priceSyncing || (detailLoading && card.name)" class="card-detail-sync-note">
+                  <span class="loading-spinner" aria-hidden="true"></span>
+                  Updating
+                </span>
+                <button
+                  v-else-if="priceSyncFailed"
+                  type="button"
+                  class="card-detail-sync-retry"
+                  @click="retryCardSync"
+                >
+                  Retry
+                </button>
+              </div>
+              <p
+                v-if="priceSyncMessage"
+                class="card-detail-sync-message"
+                :class="{ 'is-error': priceSyncFailed }"
+              >
+                {{ priceSyncMessage }}
+              </p>
+              <div v-if="card.guidePriceMatrix?.rows?.length" class="card-detail-guide-table-wrap">
+                <table class="card-detail-guide-table">
+                  <thead>
+                    <tr>
+                      <th>Strategy</th>
+                      <th v-if="showNonfoilGuidePrices">Non-foil</th>
+                      <th v-if="showFoilGuidePrices">{{ cardFinishLabel(card, FINISH_FOIL) }}</th>
+                      <th v-if="showEtchedGuidePrices">Etched</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in card.guidePriceMatrix.rows"
+                      :key="row.strategyId"
+                      class="card-detail-strategy-row"
+                      :class="{ 'is-active-strategy': row.strategyId === priceStrategy }"
+                      tabindex="0"
+                      role="button"
+                      :aria-pressed="row.strategyId === priceStrategy"
+                      :aria-label="`Use ${row.label} as the default pricing strategy`"
+                      @click="selectPriceStrategy(row.strategyId)"
+                      @keydown.enter.prevent="selectPriceStrategy(row.strategyId)"
+                      @keydown.space.prevent="selectPriceStrategy(row.strategyId)"
+                    >
+                      <td>
+                        <span
+                          class="card-detail-strategy-label"
+                          :title="priceStrategyDescription(row.strategyId)"
+                        >
+                          {{ row.label }}
+                        </span>
+                      </td>
+                      <td v-if="showNonfoilGuidePrices">{{ formatEuro(row.nonfoil) }}</td>
+                      <td v-if="showFoilGuidePrices">{{ formatEuro(row.foil) }}</td>
+                      <td v-if="showEtchedGuidePrices">{{ formatEuro(row.etched) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card-detail-external-links">
+              <a
+                v-for="link in cardmarketLinks"
+                :key="`${link.finish}-${link.url}`"
+                :href="link.url"
+                class="card-detail-external-link card-detail-cardmarket-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <CardmarketIcon class="card-detail-external-icon" :size="16" />
+                <span>{{ cardmarketLinkCaption(link, { multiple: cardmarketLinks.length > 1 }) }}</span>
+              </a>
+              <a
+                v-if="scryfallCardLinkUrl"
+                :href="scryfallCardLinkUrl"
+                class="card-detail-external-link card-detail-scryfall-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ScryfallIcon class="card-detail-external-icon" :size="16" />
+                <span>View on Scryfall</span>
+              </a>
+              <a
+                v-if="scryfallPrintsLinkUrl"
+                :href="scryfallPrintsLinkUrl"
+                class="card-detail-external-link card-detail-scryfall-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ScryfallIcon class="card-detail-external-icon" :size="16" />
+                <span>All prints on Scryfall</span>
+              </a>
+            </div>
+          </div>
+          <div
+            v-if="selectedFinishOwned"
+            class="card-detail-popularity-panel"
+          >
+            <div class="card-detail-popularity-chart-slot">
+              <CardPopularityChart
+                :points="popularityChartPoints"
+                :strategy-label="popularityStrategyLabel"
+              />
+            </div>
+            <p class="card-detail-popularity-summary">
+              <span
+                v-if="popularityTierLabel(selectedPopularity)"
+                class="card-detail-guide-unit"
+              >
+                {{ popularityTierLabel(selectedPopularity) }}
+              </span>
+              {{ popularityDetailSummary(selectedPopularity) }}
+            </p>
+            <p
+              v-if="selectedPopularity?.lastSaleAt"
+              class="card-detail-popularity-meta"
+            >
+              Last inferred sale: {{ formatSyncStamp(selectedPopularity.lastSaleAt) }}
+            </p>
+            <p class="card-detail-popularity-note">
+              Inferred from Cardmarket sale averages. Volume is not published.
+            </p>
+            <div
+              v-if="selectedPopularity?.recentChanges?.length"
+              class="card-detail-popularity-toolbar"
+            >
+              <button
+                type="button"
+                class="card-detail-popularity-list-toggle"
+                @click="showPopularityList = !showPopularityList"
+              >
+                {{ showPopularityList ? "Hide sync list" : "Show sync list" }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div
+          v-if="showPopularityList && selectedPopularity?.recentChanges?.length"
+          class="card-detail-guide-table-wrap"
+        >
+          <table class="card-detail-guide-table card-detail-popularity-table">
+            <thead>
+              <tr>
+                <th>Sync</th>
+                <th>Signal</th>
+                <th>1d</th>
+                <th>7d</th>
+                <th>30d</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="change in selectedPopularity.recentChanges"
+                :key="change.syncedAt"
+                :class="{ 'is-sale': change.saleInferred }"
+              >
+                <td>{{ formatSyncStamp(change.syncedAt, { compact: true }) }}</td>
+                <td>{{ popularityChangeLabel(change) }}</td>
+                <td>{{ formatPopularityAverageChange(change.previousAvg1, change.avg1) }}</td>
+                <td>{{ formatPopularityAverageChange(change.previousAvg7, change.avg7) }}</td>
+                <td>{{ formatPopularityAverageChange(change.previousAvg30, change.avg30) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
 
-    <CardVariantGallery
-      v-if="showNeighborGallery"
-      title="Previous & next numbers"
-      :cards="card.setGallery.cards"
-      :current-index="card.setGallery.currentIndex"
-      :finish="selectedFinish"
-      show-name
-      show-arrows
-    />
+    <div
+      v-if="showVariantGallery || showNeighborGallery"
+      class="card-detail-galleries"
+      :class="{ 'is-split': showVariantGallery && showNeighborGallery }"
+    >
+      <CardVariantGallery
+        v-if="showVariantGallery"
+        title="Alternative versions"
+        :cards="card.variantGallery.cards"
+        :current-index="card.variantGallery.currentIndex"
+        :finish="selectedFinish"
+        centered
+      />
+
+      <CardVariantGallery
+        v-if="showNeighborGallery"
+        title="Previous & next numbers"
+        :cards="card.setGallery.cards"
+        :current-index="card.setGallery.currentIndex"
+        :finish="selectedFinish"
+        show-name
+        show-arrows
+      />
+    </div>
 
     <CardPreviewDialog
       v-if="imageZoomOpen && displayImageUri"

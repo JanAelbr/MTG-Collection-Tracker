@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatPopularityAverageChange,
+  popularityChangeLabel,
+  popularityDetailSummary,
+  popularityHistoryPoints,
+  popularityTooltip,
+  showPopularityIcon,
+} from "./cardPopularity";
+import { formatSyncStamp } from "./format";
+
+describe("cardPopularity", () => {
+  it("hides the icon for unowned cards and missing history", () => {
+    expect(showPopularityIcon({ owned: false, popularity: { tier: "hot" } })).toBe(false);
+    expect(showPopularityIcon({ owned: true, popularity: { tier: "none" } })).toBe(false);
+    expect(showPopularityIcon({ owned: true, popularity: { tier: "quiet" } })).toBe(true);
+    expect(showPopularityIcon({
+      ownedNonfoil: true,
+      popularity: { tier: "quiet" },
+    })).toBe(true);
+  });
+
+  it("builds a tooltip from inferred sale counts", () => {
+    expect(popularityTooltip({
+      tier: "hot",
+      saleCount: 18,
+      comparedSyncs: 29,
+    })).toContain("Hot · sale averages changed on 18 of 29 syncs");
+  });
+
+  it("formats unchanged averages as a single price", () => {
+    expect(formatPopularityAverageChange(299.88, 299.88)).toBe("€299.88");
+    expect(formatPopularityAverageChange(299.88, 310)).toBe("€299.88 → €310.00");
+    expect(popularityChangeLabel({ saleInferred: false })).toBe("Unchanged");
+    expect(formatSyncStamp("")).toBe("—");
+  });
+
+  it("maps history points onto the selected strategy", () => {
+    expect(popularityHistoryPoints([
+      { syncedAt: "2026-12-24T08:00:00Z", trend: 10, avg7: 9, saleInferred: false },
+      { syncedAt: "2026-12-24T09:00:00Z", trend: 11, avg7: 9.5, saleInferred: true },
+    ], "avg7")).toEqual([
+      { syncedAt: "2026-12-24T08:00:00Z", saleInferred: false, value: 9 },
+      { syncedAt: "2026-12-24T09:00:00Z", saleInferred: true, value: 9.5 },
+    ]);
+  });
+
+  it("keeps one graph point per day unless the value or sale signal changes", () => {
+    expect(popularityHistoryPoints([
+      { syncedAt: "2026-12-23T12:00:00Z", trend: 10, saleInferred: false },
+      { syncedAt: "2026-12-24T10:00:00Z", trend: 10, saleInferred: false },
+      { syncedAt: "2026-12-24T11:00:00Z", trend: 10, saleInferred: false },
+      { syncedAt: "2026-12-24T12:00:00Z", trend: 10.5, saleInferred: true },
+      { syncedAt: "2026-12-24T13:00:00Z", trend: 10.5, saleInferred: true },
+      { syncedAt: "2026-12-25T12:00:00Z", trend: 10.5, saleInferred: false },
+    ], "trend")).toEqual([
+      { syncedAt: "2026-12-23T12:00:00Z", saleInferred: false, value: 10 },
+      { syncedAt: "2026-12-24T11:00:00Z", saleInferred: false, value: 10 },
+      { syncedAt: "2026-12-24T13:00:00Z", saleInferred: true, value: 10.5 },
+      { syncedAt: "2026-12-25T12:00:00Z", saleInferred: false, value: 10.5 },
+    ]);
+  });
+
+  it("uses a singular sync label in the detail summary", () => {
+    expect(popularityDetailSummary({
+      tier: "quiet",
+      saleCount: 0,
+      comparedSyncs: 1,
+    })).toBe("Quiet · sale averages changed on 0 of 1 sync.");
+  });
+});

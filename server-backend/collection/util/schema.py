@@ -7,6 +7,10 @@ from lib.art_styles import ensure_art_style_rules_table
 from lib.db import main_database_path
 from lib.run_log import format_duration, get_logger
 from util.app_tables import ensure_app_tables
+from util.card_popularity import (
+    backfill_missing_snapshot_avg,
+    ensure_card_sale_snapshots_table,
+)
 from util.card_prices import ensure_card_prices_table
 from util.catalog_meta import ensure_catalog_meta_table
 from util.db_migrate import (
@@ -90,6 +94,7 @@ CATALOG_TABLES = frozenset({
     "sets",
     "tracked_sets",
     "card_prices",
+    "card_sale_snapshots",
     "art_style_rules",
     "card_name_roles",
     "catalog_meta",
@@ -137,6 +142,8 @@ def _run_catalog_migrations(conn: sqlite3.Connection) -> None:
     ensure_tracked_sets_ready(conn)
     _enrich_sets_from_scryfall(conn)
     ensure_card_prices_table(conn)
+    ensure_card_sale_snapshots_table(conn)
+    backfill_missing_snapshot_avg(conn)
     ensure_card_indexes(conn)
     ensure_cards_fts(conn)
     ensure_catalog_meta_table(conn)

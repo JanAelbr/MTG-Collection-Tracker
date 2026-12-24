@@ -6,7 +6,6 @@ const SESSION_TTL_MS = Number.POSITIVE_INFINITY;
 const DEFAULT_TTL_MS = SESSION_TTL_MS;
 
 const TTL_BY_PREFIX = [
-  ["/chat", 0],
   ["/meta", 30_000],
   ["/prices/sync/status", 0],
 ];

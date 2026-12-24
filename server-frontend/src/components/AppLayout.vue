@@ -3,7 +3,6 @@ import { computed, onMounted } from "vue";
 import { useRoute } from "vue-router";
 
 import AppLogoIcon from "./AppLogoIcon.vue";
-import ChatWindow from "./ChatWindow.vue";
 import NavbarSearch from "./NavbarSearch.vue";
 import ProfileSwitcher from "./ProfileSwitcher.vue";
 import ConfirmDialogHost from "./ConfirmDialogHost.vue";
@@ -266,6 +265,5 @@ onMounted(() => {
       <slot />
     </main>
     <ConfirmDialogHost />
-    <ChatWindow />
   </div>
 </template>

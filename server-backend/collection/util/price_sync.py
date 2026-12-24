@@ -13,6 +13,7 @@ from lib.run_log import BuildTimer, get_logger
 from util.cardmarket_prices import sync_prices_from_guide
 from util.last_price_sync import empty_price_sync_movers
 from util.card_finishes import card_finish_flags, scryfall_is_surge_foil
+from util.card_popularity import ensure_card_sale_snapshots_table
 from util.card_prices import ensure_card_prices_table, load_existing_card_prices
 from util.cardmarket_urls import load_existing_cardmarket_urls, merge_cardmarket_urls
 from util.scryfall_card import (
@@ -423,6 +424,7 @@ def update_cardmarket_prices_only(
     conn = connect_catalog(row_factory=None)
     try:
         ensure_card_prices_table(conn)
+        ensure_card_sale_snapshots_table(conn)
         conn.commit()
     finally:
         conn.close()

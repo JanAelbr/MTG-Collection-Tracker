@@ -439,6 +439,10 @@ body {
   padding: 12px 16px 20px;
 }
 
+.app-shell:has(.card-detail-page) .app-main {
+  padding: 8px 12px 10px;
+}
+
 .app-shell--catalog-expanded .app-main {
   padding-top: 8px;
   padding-bottom: 8px;
@@ -3548,8 +3552,15 @@ button.price-sync-movers-item.is-down.is-open {
 }
 
 .favorite-day-tile-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   font-size: 13px;
   font-weight: 650;
+}
+
+.favorite-day-tile-label-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5909,6 +5920,38 @@ button.price-sync-movers-item.is-down.is-open {
   display: block;
 }
 
+.card-popularity-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+
+.card-popularity-badge-icon {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+.card-popularity-badge.is-hot {
+  color: #e65100;
+}
+
+.card-popularity-badge.is-active {
+  color: #ef6c00;
+}
+
+.card-popularity-badge.is-occasional {
+  color: #fb8c00;
+}
+
+.card-popularity-badge.is-quiet {
+  color: #b0b7c3;
+}
+
 .card-finish-badge--overlay .card-finish-badge-icon {
   width: 12px;
   height: 12px;
@@ -8188,11 +8231,20 @@ button.price-sync-movers-item.is-down.is-open {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-bottom: 12px;
 }
 
 .card-neighbor-header h2 {
   flex: 1;
   margin: 0;
+  text-align: left;
+}
+
+.card-neighbor-arrows {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 .card-neighbor-arrow {
@@ -8541,6 +8593,16 @@ button.card-variant {
 
 .card-preview-tile .card-detail-guide-table tr.is-active-strategy {
   background: rgba(156, 204, 101, 0.16);
+}
+
+.card-preview-tile .card-detail-strategy-row:hover,
+.card-preview-tile .card-detail-strategy-row:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.card-preview-tile .card-detail-strategy-row.is-active-strategy:hover,
+.card-preview-tile .card-detail-strategy-row.is-active-strategy:focus-visible {
+  background: rgba(156, 204, 101, 0.28);
 }
 
 .card-preview-tile .card-detail-strategy-label {

@@ -214,6 +214,26 @@ class CopyInstanceTests(unittest.TestCase):
         self.assertEqual(summary[1]["count"], 1)
         self.assertEqual(summary[1]["avgPurchase"], 3.0)
 
+    def test_ownership_summary_includes_copies_without_a_paid_price(self):
+        rows = self._seed_instances()
+        self.conn.execute(
+            "UPDATE card_instances SET purchase_value = 0 WHERE instance_id = ?",
+            (rows[0][0],),
+        )
+        self.conn.commit()
+
+        payload = manager_service.load_owned_instances_for_print(
+            self.conn,
+            "LTR",
+            "1",
+            strategy="trend",
+        )
+        summary = {row["finish"]: row for row in payload["ownershipSummary"]}
+        self.assertEqual(summary[0]["count"], 1)
+        self.assertIsNone(summary[0]["avgPurchase"])
+        self.assertIsNone(summary[0]["gainLoss"])
+        self.assertEqual(summary[1]["avgPurchase"], 3.0)
+
     def test_update_copy_instance_purchase_syncs_finish_aggregate(self):
         rows = self._seed_instances()
         nonfoil_id = rows[0][0]

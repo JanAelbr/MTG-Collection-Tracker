@@ -41,6 +41,7 @@ from util.card_finishes import (
     normalize_finish,
     row_is_surge_foil,
 )
+from util.card_popularity import load_popularity_map, popularity_for_print
 from util.app_tables import ensure_app_tables
 from util.deck_tables import list_deck_sync_set_codes
 from util.profile_demand import other_profiles_demand
@@ -368,11 +369,12 @@ def list_set_cards(
     )
     locations_by_print = load_locations_for_set(conn, normalized)
     attach_locations_to_manager_cards(page_cards, locations_by_print)
+    popularity_map = load_popularity_map(conn)
 
     return {
         "setCode": normalized,
         "artStyles": art_styles,
-        "cards": [_serialize_manager_card(card) for card in page_cards],
+        "cards": [_serialize_manager_card(card, popularity_map) for card in page_cards],
         "page": safe_page,
         "pageSize": safe_page_size,
         "total": total,
@@ -829,12 +831,10 @@ def _build_ownership_summary(
             for item in copies
             if item.get("purchaseValue") is not None and float(item["purchaseValue"]) > 0
         ]
-        if not paid_values:
-            continue
-        avg_purchase = sum(paid_values) / len(paid_values)
+        avg_purchase = (sum(paid_values) / len(paid_values)) if paid_values else None
         current_value = _current_value_for_finish(card_row, finish_id, strategy)
         gain_loss = None
-        if current_value is not None:
+        if avg_purchase is not None and current_value is not None:
             gain_loss = (current_value - avg_purchase) * len(copies)
         surge_foil = row_is_surge_foil(card_row) and finish_id == FINISH_FOIL
         summary.append({
@@ -1707,11 +1707,23 @@ def get_card_ownership(
     )
     if card is None:
         raise ManagerError("Card not found", status_code=404)
-    return _serialize_manager_card(card)
+    return _serialize_manager_card(card, load_popularity_map(conn))
 
 
-def _serialize_manager_card(card: dict) -> dict:
-    return {
+def _owned_manager_finishes(card: dict) -> list[int]:
+    finishes = []
+    if card.get("owned_nonfoil"):
+        finishes.append(FINISH_NONFOIL)
+    if card.get("owned_foil"):
+        finishes.append(FINISH_FOIL)
+    if card.get("owned_etched"):
+        finishes.append(FINISH_ETCHED)
+    return finishes
+
+
+def _serialize_manager_card(card: dict, popularity_map: dict | None = None) -> dict:
+    owned_finishes = _owned_manager_finishes(card)
+    payload = {
         "setCode": card["set_code"],
         "collectorNumber": str(card["collector_number"]),
         "name": card["name"],
@@ -1731,6 +1743,7 @@ def _serialize_manager_card(card: dict) -> dict:
         "hasFoil": bool(card.get("has_foil")),
         "hasEtched": bool(card.get("has_etched")),
         "isSurgeFoil": row_is_surge_foil(card),
+        "owned": bool(owned_finishes),
         "ownedNonfoil": bool(card.get("owned_nonfoil")),
         "ownedFoil": bool(card.get("owned_foil")),
         "ownedEtched": bool(card.get("owned_etched")),
@@ -1745,6 +1758,14 @@ def _serialize_manager_card(card: dict) -> dict:
         "purchaseValueEtched": card.get("purchase_value_etched"),
         "priceIssues": card.get("price_issues") or [],
     }
+    if owned_finishes:
+        payload["popularity"] = popularity_for_print(
+            popularity_map or {},
+            card["set_code"],
+            card["collector_number"],
+            owned_finishes,
+        )
+    return payload
 
 
 def _validate_set_code(set_code: str) -> None:

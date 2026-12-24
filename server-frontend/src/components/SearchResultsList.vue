@@ -1,5 +1,6 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardPreview from "./CardPreview.vue";
 import CardSetSymbol from "./CardSetSymbol.vue";
 import ManaCost from "./ManaCost.vue";
@@ -101,6 +102,7 @@ onBeforeUnmount(disconnectLoadMoreObserver);
               <span class="search-results-card-name">
                 <CardSetSymbol :set-code="card.setCode" :family-root="card.familyRoot || ''" :rarity="card.rarity || ''" />
                 <span class="reports-card-link">{{ card.name }}</span>
+                <CardPopularityBadge :card="card" />
               </span>
             </CardPreview>
           </td>

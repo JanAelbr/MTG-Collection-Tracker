@@ -2,12 +2,13 @@
 import "../styles/card-detail.css";
 import { computed, onDeactivated, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { api, ignoreAborted } from "../api";
+import { api, clearClientCache, ignoreAborted } from "../api";
 import { cacheKeyFor, getCachedEntry } from "../apiCache";
 import CardmarketIcon from "./CardmarketIcon.vue";
 import CollectionSetLink from "./CollectionSetLink.vue";
 import ScryfallIcon from "./ScryfallIcon.vue";
 import { fetchFavorites, useFavorites } from "../composables/favorites";
+import { savePricingSettings } from "../composables/pricingSettings";
 import { cardmarketLinkCaption, cardmarketLinksForCard } from "../utils/cardmarketUrl";
 import { formatEuro } from "../utils/format";
 import {
@@ -61,6 +62,7 @@ const showEtchedGuidePrices = computed(() =>
   card.value?.guidePriceMatrix?.rows?.some((row) => row.etched != null),
 );
 const priceStrategy = computed(() => card.value?.priceStrategy || "trend");
+const savingPriceStrategy = ref(false);
 const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
 const scryfallCardLinkUrl = computed(() => (
   card.value?.setCode && card.value?.collectorNumber
@@ -171,6 +173,21 @@ function onKeydown(event) {
 function toggleCardFace() {
   if (hasBackImage.value) {
     showBackFace.value = !showBackFace.value;
+  }
+}
+
+async function selectPriceStrategy(strategyId) {
+  const next = String(strategyId || "").trim();
+  if (!next || next === priceStrategy.value || savingPriceStrategy.value) {
+    return;
+  }
+  savingPriceStrategy.value = true;
+  try {
+    await savePricingSettings({ priceStrategy: next });
+    clearClientCache();
+    await loadCard({ background: true });
+  } finally {
+    savingPriceStrategy.value = false;
   }
 }
 
@@ -326,7 +343,15 @@ onDeactivated(() => {
                     <tr
                       v-for="row in card.guidePriceMatrix.rows"
                       :key="row.strategyId"
+                      class="card-detail-strategy-row"
                       :class="{ 'is-active-strategy': row.strategyId === priceStrategy }"
+                      tabindex="0"
+                      role="button"
+                      :aria-pressed="row.strategyId === priceStrategy"
+                      :aria-label="`Use ${row.label} as the default pricing strategy`"
+                      @click="selectPriceStrategy(row.strategyId)"
+                      @keydown.enter.prevent="selectPriceStrategy(row.strategyId)"
+                      @keydown.space.prevent="selectPriceStrategy(row.strategyId)"
                     >
                       <td>
                         <span

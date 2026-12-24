@@ -43,7 +43,7 @@ const saleModal = ref(null);
 const instances = computed(() => props.card?.ownedInstances || []);
 const deckMemberships = computed(() => props.card?.deckMemberships || []);
 const summaryRows = computed(() => props.card?.ownershipSummary || []);
-const showSummaryTab = computed(() => instances.value.length > 1);
+const showSummaryTab = computed(() => instances.value.length > 0);
 const showTabBar = computed(() => true);
 
 const finishOptions = computed(() => {
@@ -214,15 +214,13 @@ function syncDefaultTab() {
   }
 
   if (instances.value.length === 1) {
-    if (activeTab.value === "empty") {
-      activeTab.value = String(instances.value[0].instanceId);
-      emit("finish-selected", instances.value[0].finish);
+    if (activeTab.value === "empty" || activeTab.value === "summary") {
+      activeTab.value = "summary";
       return;
     }
     const soleId = String(instances.value[0].instanceId);
-    if (activeTab.value !== soleId && activeTab.value !== "summary") {
-      activeTab.value = soleId;
-      emit("finish-selected", instances.value[0].finish);
+    if (activeTab.value !== soleId) {
+      activeTab.value = "summary";
     }
     return;
   }

@@ -674,6 +674,53 @@ class SyncPricesFromGuideUpdateTests(unittest.TestCase):
             "relative": {"risers": [], "fallers": []},
         })
 
+    def test_collection_sync_records_sale_snapshots(self):
+        row = {
+            "set_code": "LTR",
+            "collector_number": "1",
+            "name": "Ring",
+            "image_uri": "https://example.com/ring.jpg",
+            "market_value": 1.0,
+            "market_value_foil": None,
+            "market_value_etched": None,
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=42",
+            "has_nonfoil": 1,
+            "has_foil": 1,
+            "has_etched": 0,
+        }
+        guide = {42: {"trend": 3.5, "trend-foil": 7.0}}
+        self.conn.close()
+        with use_single_database(self.db_path), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_sync_context",
+            return_value=self.context,
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.clear_unowned_prices_for_non_qualifying_sets",
+            return_value=0,
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.list_cards_for_price_sync",
+            return_value=[row],
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_guide_index",
+            return_value=guide,
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.snapshot_owned_sale_averages",
+        ) as sale_snapshot_mock:
+            sync_prices_from_guide(
+                "2026-06-16",
+                set_codes={"LTR"},
+                missing_only=False,
+            )
+            sale_snapshot_mock.assert_called_once()
+
+            sale_snapshot_mock.reset_mock()
+            sync_prices_from_guide(
+                "2026-06-16",
+                set_codes={"LTR"},
+                missing_only=False,
+                explicit_cards={("LTR", "1")},
+            )
+            sale_snapshot_mock.assert_not_called()
+
 
 class PriceMoverRankTests(unittest.TestCase):
     def test_ranks_absolute_and_relative_including_sub_euro_moves(self):

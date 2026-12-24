@@ -4,6 +4,7 @@ import { formatEuro, formatProfit } from "../utils/format";
 import { priceChangeStyle, priceChangeTinted } from "../utils/priceSyncMovers";
 import { applySetGalleryIconFallback, resolveSetIconUri, scryfallSmallImageUri } from "../utils/scryfall";
 import CardContextMenu from "./CardContextMenu.vue";
+import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardPreviewDialog from "./CardPreviewDialog.vue";
 
 defineOptions({ inheritAttrs: false });
@@ -131,7 +132,10 @@ function onSetIconError(event, item) {
             v-if="showLabel"
             class="favorite-day-tile-label"
             :title="item.label"
-          >{{ item.label }}</span>
+          >
+            <span class="favorite-day-tile-label-text">{{ item.label }}</span>
+            <CardPopularityBadge :card="item" />
+          </span>
           <span v-if="showPrice" class="favorite-day-tile-price">
             <span>{{ formatEuro(item.current) }}</span>
             <strong :class="priceChangeClass(item.delta)">({{ formatProfit(item.delta) }})</strong>

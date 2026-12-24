@@ -7,6 +7,7 @@ import { isEffectivelyOwned, ownershipRevision, effectiveListingPrice } from "..
 import { useFavorites } from "../composables/favorites";
 import { cardSelectionKey } from "../utils/collectionScopeStats";
 import CardFinishBadge from "./CardFinishBadge.vue";
+import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardSetSymbol from "./CardSetSymbol.vue";
 import { formatEuro } from "../utils/format";
 import { cardDisplayName, cardFinish, cardRouteQuery } from "../utils/finishes";
@@ -380,6 +381,7 @@ function onDrop(index, event) {
                 <span class="collection-card-grid-name">
                   {{ card.name }}
                 </span>
+                <CardPopularityBadge :card="card" />
               </span>
               <span class="collection-card-grid-value">
                 <PriceStrategyValue :card="card" :price-strategy="priceStrategy" />
@@ -413,6 +415,7 @@ function onDrop(index, event) {
               >
                 {{ card.name }}
               </button>
+              <CardPopularityBadge :card="card" />
             </span>
             <span class="collection-card-grid-value">
               <PriceStrategyValue :card="card" :price-strategy="priceStrategy" />
@@ -467,6 +470,7 @@ function onDrop(index, event) {
                 #{{ String(card.collectorNumber).padStart(3, "0") }} · {{ card.name || card.cardName }}
               </RouterLink>
               <CardFinishBadge :card="card" compact />
+              <CardPopularityBadge :card="card" />
             </span>
             <span v-if="showSetLabel" class="collection-card-grid-set">
               <CollectionSetLink

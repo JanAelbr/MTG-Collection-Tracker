@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import CardPreview from "./CardPreview.vue";
+import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardSetSymbol from "./CardSetSymbol.vue";
 import LoadingIndicator from "./LoadingIndicator.vue";
 import StorageLocationSelect from "./StorageLocationSelect.vue";
@@ -320,6 +321,7 @@ onBeforeUnmount(disconnectLoadMoreObserver);
                   <RouterLink :to="cardRoute(row.card)" class="reports-card-link">
                     {{ row.card.name }}
                   </RouterLink>
+                  <CardPopularityBadge :card="row.card" />
                 </span>
               </CardPreview>
             </td>

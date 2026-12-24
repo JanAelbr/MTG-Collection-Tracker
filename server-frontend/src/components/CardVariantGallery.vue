@@ -139,27 +139,29 @@ function onSelect(card) {
 <template>
   <section v-if="cards.length" class="card-detail-panel card-detail-gallery">
     <div v-if="showArrows" class="card-neighbor-header">
-      <button
-        type="button"
-        class="card-neighbor-arrow card-neighbor-arrow-prev"
-        :class="{ 'is-hidden': !hasMorePrev }"
-        aria-label="More previous cards"
-        title="More previous cards"
-        @click="showMorePrev"
-      >
-        ←
-      </button>
       <h2>{{ title }}</h2>
-      <button
-        type="button"
-        class="card-neighbor-arrow card-neighbor-arrow-next"
-        :class="{ 'is-hidden': !hasMoreNext }"
-        aria-label="More next cards"
-        title="More next cards"
-        @click="showMoreNext"
-      >
-        →
-      </button>
+      <div class="card-neighbor-arrows">
+        <button
+          type="button"
+          class="card-neighbor-arrow card-neighbor-arrow-prev"
+          :class="{ 'is-hidden': !hasMorePrev }"
+          aria-label="More previous cards"
+          title="More previous cards"
+          @click="showMorePrev"
+        >
+          ←
+        </button>
+        <button
+          type="button"
+          class="card-neighbor-arrow card-neighbor-arrow-next"
+          :class="{ 'is-hidden': !hasMoreNext }"
+          aria-label="More next cards"
+          title="More next cards"
+          @click="showMoreNext"
+        >
+          →
+        </button>
+      </div>
     </div>
     <h2 v-else>{{ title }}</h2>
 

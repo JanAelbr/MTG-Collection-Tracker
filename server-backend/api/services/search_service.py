@@ -24,6 +24,7 @@ from util.card_metadata import (
     parse_card_colors,
     parse_collection_color_mode,
 )
+from util.card_popularity import attach_print_popularity
 from util.set_catalog import load_sets_catalog
 
 SEARCH_PAGE_SIZE = 25
@@ -1876,6 +1877,7 @@ def search_cards(
             page_size=page_size,
             filter_kwargs=filter_kwargs,
         )
+        result["cards"] = attach_print_popularity(conn, result.get("cards") or [])
         return {
             "search": name_term,
             "textSearch": text_term,
@@ -1944,7 +1946,7 @@ def search_cards(
         "pageSize": safe_page_size,
         "totalMatches": total,
         "totalPages": total_pages,
-        "cards": page_cards,
+        "cards": attach_print_popularity(conn, page_cards),
     }
 
 
