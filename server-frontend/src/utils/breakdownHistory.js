@@ -45,6 +45,35 @@ export function historyCopyChangedAt(copies, index) {
   return current !== previous;
 }
 
+/** Copy-count days keep one chart line when the average card price moves by under 50 cents. */
+export const HISTORY_COPY_CHANGE_LINE_BREAK_MIN = 0.5;
+
+function historyAveragePrice(value, copies) {
+  const count = Number(copies) || 0;
+  const amount = Number(value);
+  if (count <= 0 || !Number.isFinite(amount)) {
+    return null;
+  }
+  return amount / count;
+}
+
+export function historyCopyChangeBreaksLine(copies, values, index) {
+  if (!historyCopyChangedAt(copies, index)) {
+    return false;
+  }
+  const current = Number(values?.[index]);
+  const previous = Number(values?.[index - 1]);
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) {
+    return true;
+  }
+  const currentAvg = historyAveragePrice(current, copies?.[index]);
+  const previousAvg = historyAveragePrice(previous, copies?.[index - 1]);
+  if (currentAvg == null || previousAvg == null) {
+    return Math.abs(current - previous) >= HISTORY_COPY_CHANGE_LINE_BREAK_MIN;
+  }
+  return Math.abs(currentAvg - previousAvg) >= HISTORY_COPY_CHANGE_LINE_BREAK_MIN;
+}
+
 /** First snapshot of the current copy-count stretch: the last copy-change marker, or the start. */
 export function historyDefaultBaselineIndex(series = [], dateCount = 0) {
   const count = Math.max(Number(dateCount) || 0, 0);

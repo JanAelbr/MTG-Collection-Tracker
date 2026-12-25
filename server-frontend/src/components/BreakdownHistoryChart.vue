@@ -5,7 +5,7 @@ import {
   formatHistoryAxisValue,
   formatHistoryPlotValue,
   historyBaselineValue,
-  historyCopyChangedAt,
+  historyCopyChangeBreaksLine,
   historyVisibleCalendarTicks,
   historyDateFraction,
   historyDefaultBaselineIndex,
@@ -214,11 +214,12 @@ function yFor(value) {
 
 function linePaths(item) {
   const values = item?.values || [];
+  const rawValues = item?.rawValues || values;
   const paths = [];
   let commands = [];
   values.forEach((value, index) => {
     const point = `${xFor(index)} ${yFor(value)}`;
-    if (index === 0 || historyCopyChangedAt(item.copies, index)) {
+    if (index === 0 || historyCopyChangeBreaksLine(item.copies, rawValues, index)) {
       if (commands.length) {
         paths.push(commands.join(" "));
       }

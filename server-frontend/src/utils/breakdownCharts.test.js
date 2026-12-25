@@ -9,6 +9,7 @@ import {
   historyCalendarTicks,
   historyDateFraction,
   historyVisibleCalendarTicks,
+  historyCopyChangeBreaksLine,
   historyDefaultBaselineIndex,
   historySourceOptions,
   rebaseSeriesValues,
@@ -400,6 +401,15 @@ describe("history calendar axis", () => {
       .toEqual(["14 Sep", "19 Dec"]);
     expect(historyVisibleCalendarTicks(prunedDates, 360, { left: 64 }).map((tick) => tick.label))
       .toEqual(["2026-09-14", "Nov", "2026-12-19"]);
+  });
+});
+
+describe("historyCopyChangeBreaksLine", () => {
+  it("keeps one chart line when a copy-count change moves the average card price by less than 50 cents", () => {
+    expect(historyCopyChangeBreaksLine([8, 9], [10, 11.2], 1)).toBe(false);
+    expect(historyCopyChangeBreaksLine([8, 9], [10, 16], 1)).toBe(true);
+    expect(historyCopyChangeBreaksLine([8, 8], [10, 12], 1)).toBe(false);
+    expect(historyCopyChangeBreaksLine([7056, 7054], [28694.59, 28639.25], 1)).toBe(false);
   });
 });
 

@@ -160,7 +160,8 @@ onMounted(() => {
           </h2>
           <p class="home-intro">
             One snapshot per UTC day. Graphs cover the whole collection, every set, art styles,
-            and storage locations.
+            and storage locations. A copy-count change starts a new line only when the average
+            card price moves by 50 cents or more.
           </p>
         </div>
         <div class="settings-stats-history-actions">

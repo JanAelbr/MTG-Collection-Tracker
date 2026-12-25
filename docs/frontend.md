@@ -78,6 +78,8 @@ Storage views use `?view=gallery|table|breakdown`. Catalog uses `?view=gallery|t
 
 `/collection`, old `/stats`, and `/reports/*` URLs redirect into Collection or Settings as appropriate.
 
+Stats history graphs start a new line on a copy-count change only when that snapshot’s average card price moves by 50 cents or more.
+
 ### Profiles
 
 The switcher sits at the right of the top bar. Its colour is the active profile (`--profile-accent` stripe under the bar). Choosing another profile reloads the page so collection state cannot leak across profiles. The active id is kept per tab (`sessionStorage`) and the last-used id is remembered for new tabs.
