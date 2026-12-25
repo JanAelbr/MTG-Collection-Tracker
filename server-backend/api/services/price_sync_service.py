@@ -5,6 +5,8 @@ from pathlib import Path
 
 from lib.config import normalize_set_code
 from lib.run_log import get_logger
+from util.card_finishes import card_price_key
+from util.card_popularity import load_popularity_map, popularity_from_snapshots
 from util.last_price_sync import (
     empty_price_sync_movers,
     load_last_price_sync,
@@ -503,6 +505,31 @@ def list_art_style_card_movers(
     return moves[: max(0, limit)]
 
 
+def _attach_price_sync_popularity(conn: sqlite3.Connection, cards: list[dict]) -> list[dict]:
+    if not cards:
+        return cards
+    try:
+        popularity_map = load_popularity_map(conn)
+    except sqlite3.Error:
+        return cards
+    attached = []
+    for card in cards:
+        next_card = dict(card)
+        finish = next_card.get("finishId")
+        if finish is None:
+            finish = next_card.get("finish")
+        key = card_price_key(
+            str(next_card.get("setCode") or ""),
+            str(next_card.get("collectorNumber") or ""),
+            finish,
+        )
+        if next_card.get("owned") is None:
+            next_card["owned"] = True
+        next_card["popularity"] = popularity_map.get(key) or popularity_from_snapshots([])
+        attached.append(next_card)
+    return attached
+
+
 def hydrate_price_sync_cards(conn: sqlite3.Connection, cards) -> list:
     items = [dict(card) for card in cards or [] if isinstance(card, dict)]
     pending = []
@@ -513,44 +540,45 @@ def hydrate_price_sync_cards(conn: sqlite3.Connection, cards) -> list:
         number = str(card.get("collectorNumber") or "").strip()
         if set_code and number:
             pending.append((set_code, number))
-    if not pending:
-        return items
-    lookup = {}
-    unique = list(dict.fromkeys(pending))
-    try:
-        for index in range(0, len(unique), 400):
-            chunk = unique[index:index + 400]
-            placeholders = ",".join("(?, ?)" for _ in chunk)
-            params = [value for pair in chunk for value in pair]
-            rows = conn.execute(
-                f"""
-                SELECT set_code, collector_number, name, image_uri
-                FROM cards
-                WHERE (set_code, collector_number) IN ({placeholders})
-                """,
-                params,
-            ).fetchall()
-            for row in rows:
-                lookup[(str(row[0] or "").upper(), str(row[1] or ""))] = row
-    except sqlite3.Error:
-        return items
-    hydrated = []
-    for card in items:
-        key = (
-            str(card.get("setCode") or "").strip().upper(),
-            str(card.get("collectorNumber") or "").strip(),
-        )
-        extra = lookup.get(key)
-        if not extra:
-            hydrated.append(card)
-            continue
-        next_card = dict(card)
-        if not next_card.get("name") and extra[2]:
-            next_card["name"] = extra[2]
-        if not next_card.get("imageUri") and extra[3]:
-            next_card["imageUri"] = extra[3]
-        hydrated.append(next_card)
-    return hydrated
+    hydrated = items
+    if pending:
+        lookup = {}
+        unique = list(dict.fromkeys(pending))
+        try:
+            for index in range(0, len(unique), 400):
+                chunk = unique[index:index + 400]
+                placeholders = ",".join("(?, ?)" for _ in chunk)
+                params = [value for pair in chunk for value in pair]
+                rows = conn.execute(
+                    f"""
+                    SELECT set_code, collector_number, name, image_uri
+                    FROM cards
+                    WHERE (set_code, collector_number) IN ({placeholders})
+                    """,
+                    params,
+                ).fetchall()
+                for row in rows:
+                    lookup[(str(row[0] or "").upper(), str(row[1] or ""))] = row
+        except sqlite3.Error:
+            lookup = {}
+        if lookup:
+            hydrated = []
+            for card in items:
+                key = (
+                    str(card.get("setCode") or "").strip().upper(),
+                    str(card.get("collectorNumber") or "").strip(),
+                )
+                extra = lookup.get(key)
+                if not extra:
+                    hydrated.append(card)
+                    continue
+                next_card = dict(card)
+                if not next_card.get("name") and extra[2]:
+                    next_card["name"] = extra[2]
+                if not next_card.get("imageUri") and extra[3]:
+                    next_card["imageUri"] = extra[3]
+                hydrated.append(next_card)
+    return _attach_price_sync_popularity(conn, hydrated)
 
 
 def get_price_sync_status(conn: sqlite3.Connection) -> dict:

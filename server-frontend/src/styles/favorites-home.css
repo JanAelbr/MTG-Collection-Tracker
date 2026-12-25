@@ -880,6 +880,21 @@ button.favorites-home-mover-card {
   font-size: 15px;
 }
 
+.favorite-set-delta-split {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.favorite-set-delta-split .is-up {
+  color: #1b5e20;
+}
+
+.favorite-set-delta-split .is-down {
+  color: #b42318;
+}
+
 .mini-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));

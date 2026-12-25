@@ -2774,6 +2774,32 @@ body {
   font-size: 1.1rem;
 }
 
+.price-sync-group-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: #eef2f6;
+}
+
+.price-sync-group-toggle button {
+  border: 0;
+  background: transparent;
+  color: #667085;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.price-sync-group-toggle button.active {
+  background: #fff;
+  color: #1a1f2e;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
 .price-sync-breadcrumb {
   display: flex;
   align-items: center;
@@ -3050,8 +3076,22 @@ a.price-sync-mini-row:hover,
   gap: 1px;
 }
 
-.price-sync-mini-copy strong,
 .price-sync-mini-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.price-sync-mini-copy strong,
+.price-sync-deck-copy strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.price-sync-mini-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3096,7 +3136,6 @@ a.price-sync-mini-row:hover,
   min-width: 0;
 }
 
-.price-sync-deck-copy strong,
 .price-sync-deck-meta,
 .price-sync-deck-prices {
   overflow: hidden;

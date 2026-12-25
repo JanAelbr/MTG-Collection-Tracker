@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aggregateArtStyleMovers,
   cardsForArtStyle,
+  cardsForMoveDirection,
   cardsForDeckPrints,
   changeMoveCounts,
   deckImpactRows,
@@ -53,6 +54,43 @@ describe("aggregateArtStyleMovers", () => {
     expect(styles[0].delta).toBe(4);
     expect(styles[1].artStyle).toBe("Regular");
     expect(styles[1].delta).toBeCloseTo(0.2);
+  });
+
+  it("can total only the risers or only the fallers in an art style", () => {
+    const cards = [
+      {
+        setCode: "LTR",
+        artStyle: "Showcase",
+        previous: 10,
+        current: 16,
+        delta: 6,
+      },
+      {
+        setCode: "LTR",
+        artStyle: "Showcase",
+        previous: 4,
+        current: 2,
+        delta: -2,
+      },
+    ];
+    expect(aggregateArtStyleMovers(cards, { direction: "up" })).toEqual([
+      expect.objectContaining({ artStyle: "Showcase", previous: 10, current: 16, delta: 6 }),
+    ]);
+    expect(aggregateArtStyleMovers(cards, { direction: "down" })).toEqual([
+      expect.objectContaining({ artStyle: "Showcase", previous: 4, current: 2, delta: -2 }),
+    ]);
+  });
+});
+
+describe("cardsForMoveDirection", () => {
+  it("keeps only rising or only falling cards", () => {
+    const cards = [
+      { label: "up", delta: 1.2 },
+      { label: "down", delta: -0.4 },
+      { label: "flat", delta: 0 },
+    ];
+    expect(cardsForMoveDirection(cards, "up").map((card) => card.label)).toEqual(["up"]);
+    expect(cardsForMoveDirection(cards, "down").map((card) => card.label)).toEqual(["down"]);
   });
 });
 

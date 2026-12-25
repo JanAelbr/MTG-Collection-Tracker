@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 
 import { api, ignoreAborted } from "../api";
 import CardContextMenu from "./CardContextMenu.vue";
+import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardPreviewDialog from "./CardPreviewDialog.vue";
 import { formatEuro, formatProfit } from "../utils/format";
 import { cardFinish, cardRouteQuery } from "../utils/finishes";
@@ -192,7 +193,10 @@ function closeActions() {
         </span>
         <span v-else class="price-sync-mini-art is-empty" aria-hidden="true"></span>
         <span v-if="variant === 'detail'" class="price-sync-deck-copy">
-          <strong>{{ tileCard(row).name || row.label }}</strong>
+          <strong>
+            <span class="price-sync-mini-name">{{ tileCard(row).name || row.label }}</span>
+            <CardPopularityBadge :card="row" />
+          </strong>
           <span class="price-sync-deck-meta">
             <span v-if="tileCard(row).setCode" class="price-sync-deck-set">{{ tileCard(row).setCode }}</span>
             <span v-if="tileCard(row).collectorNumber">#{{ tileCard(row).collectorNumber }}</span>
@@ -209,7 +213,10 @@ function closeActions() {
           </span>
         </span>
         <span v-else class="price-sync-mini-copy">
-          <strong>{{ tileCard(row).name || row.label }}</strong>
+          <strong>
+            <span class="price-sync-mini-name">{{ tileCard(row).name || row.label }}</span>
+            <CardPopularityBadge :card="row" />
+          </strong>
           <small v-if="tileCard(row).collectorNumber">
             {{ tileCard(row).setCode }} #{{ tileCard(row).collectorNumber }}
           </small>

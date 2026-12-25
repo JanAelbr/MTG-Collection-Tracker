@@ -455,6 +455,22 @@ class PriceSyncServiceTests(unittest.TestCase):
         self.assertEqual(cards[0]["previous"], 10.0)
         self.assertEqual(cards[0]["current"], 12.0)
 
+    def test_hydrate_price_sync_cards_attaches_popularity(self):
+        cards = price_sync_service.hydrate_price_sync_cards(
+            self.conn,
+            [{
+                "setCode": "LTR",
+                "collectorNumber": "1",
+                "finishId": 0,
+                "name": "Gandalf",
+                "imageUri": "https://example.com/gandalf.jpg",
+                "delta": 1.5,
+            }],
+        )
+        self.assertEqual(len(cards), 1)
+        self.assertTrue(cards[0]["owned"])
+        self.assertIn("tier", cards[0]["popularity"])
+
 
 if __name__ == "__main__":
     unittest.main()

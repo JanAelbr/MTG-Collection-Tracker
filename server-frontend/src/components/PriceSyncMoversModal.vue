@@ -7,7 +7,9 @@ import FavoriteDayChangeTiles from "./FavoriteDayChangeTiles.vue";
 import PriceSyncMiniCardList from "./PriceSyncMiniCardList.vue";
 import { formatEuro, formatProfit, setShortName } from "../utils/format";
 import {
+  aggregateArtStyleMovers,
   cardsForArtStyle,
+  cardsForMoveDirection,
   changeMoveCounts,
   deckImpactRows,
   deckImpactTotals,
@@ -41,6 +43,7 @@ const route = useRoute();
 const router = useRouter();
 const setsByCode = ref(new Map());
 const openStyleKeys = ref(new Set());
+const groupByArtStyle = ref(false);
 
 const routeSetCode = computed(() => {
   const fixed = String(props.fixedSetCode || "").trim().toUpperCase();
@@ -216,13 +219,34 @@ const deckScope = computed(() => {
   };
 });
 const showingOverview = computed(() => !styleFilter.value && !setScope.value && !deckScope.value);
-const showingStyles = computed(() => Boolean(setScope.value) && !styleFilter.value);
+const canGroupByArtStyle = computed(() => (
+  Boolean(setScope.value)
+  && !styleFilter.value
+  && !deckScope.value
+  && !props.embedded
+  && props.variant !== "cards"
+));
+const showingStyles = computed(() => {
+  if (!setScope.value || styleFilter.value) {
+    return false;
+  }
+  if (props.embedded) {
+    return true;
+  }
+  return canGroupByArtStyle.value && groupByArtStyle.value;
+});
 const activeRows = computed(() => {
   if (styleFilter.value) {
     return cardsForArtStyle(storedCards.value, styleFilter.value);
   }
   if (setScope.value) {
-    return visibleStyleRows.value;
+    if (showingStyles.value) {
+      return visibleStyleRows.value;
+    }
+    const members = scopeMemberCodes(setScope.value);
+    return storedCards.value.filter((card) => (
+      members.has(String(card?.setCode || "").trim().toUpperCase())
+    ));
   }
   return storedCards.value;
 });
@@ -302,8 +326,8 @@ const changeTotals = computed(() => {
     euros = deckTotals.value;
   } else if (styleFilter.value) {
     euros = deckImpactTotals(activeRows.value);
-  } else if (showingStyles.value) {
-    euros = deckImpactTotals(visibleStyleRows.value);
+  } else if (setScope.value && !styleFilter.value) {
+    euros = deckImpactTotals(scopeCards.value);
   }
   if (!euros) {
     return null;
@@ -388,15 +412,33 @@ const pageSections = computed(() => {
         }],
       }];
     }
+    if (showingStyles.value) {
+      return [{
+        id: "main",
+        heading: "",
+        tiles: false,
+        styles: true,
+        columns: columnsFor({
+          risers: rankMoverRows(
+            aggregateArtStyleMovers(scopeCards.value, { direction: "up" }),
+            { limit: Number.POSITIVE_INFINITY },
+          ).risers,
+          fallers: rankMoverRows(
+            aggregateArtStyleMovers(scopeCards.value, { direction: "down" }),
+            { limit: Number.POSITIVE_INFINITY },
+          ).fallers,
+        }, { keepEmpty: true }),
+      }];
+    }
     return [{
       id: "main",
       heading: "",
-      tiles: Boolean(styleFilter.value),
-      styles: showingStyles.value,
+      tiles: true,
+      styles: false,
       columns: columnsFor(rankMoverRows(activeRows.value, {
-        limit: 25,
+        limit: setScope.value ? Number.POSITIVE_INFINITY : 25,
         minChange: styleFilter.value ? 1 : 0,
-      })),
+      }), { keepEmpty: Boolean(setScope.value || styleFilter.value) }),
     }];
   }
   const sections = [{
@@ -466,10 +508,13 @@ const intro = computed(() => {
   if (styleFilter.value) {
     return "Owned card changes from the last price update for this art style, ranked by euro change.";
   }
-  if (showingStyles.value) {
+  if (setScope.value && !styleFilter.value) {
     const family = scopeMemberCodes(setScope.value).size > 1;
     const scopeLabel = family ? "set family" : "set";
-    return `Owned-card changes from the last price update for this ${scopeLabel}. Top 25 art styles, ranked by euro change. Open an art style to see its cards.`;
+    if (showingStyles.value) {
+      return `Owned-card changes from the last price update for this ${scopeLabel}, grouped by art style. Risers and fallers stay in their own columns. Open an art style to see its cards.`;
+    }
+    return `Owned card changes from the last price update for this ${scopeLabel}, ranked by euro change.`;
   }
   return "Top 10 owned card risers and fallers, then art styles, from the last price update, ranked by euro change.";
 });
@@ -496,16 +541,17 @@ function rowMeta(row, section) {
   return `#${row.collectorNumber}`;
 }
 
-function styleKey(row) {
-  return row?.id || `${row?.setCode}|${row?.artStyle}`;
+function styleKey(row, column) {
+  const base = row?.id || `${row?.setCode}|${row?.artStyle}`;
+  return column?.id ? `${base}|${column.id}` : base;
 }
 
-function isStyleOpen(row) {
-  return openStyleKeys.value.has(styleKey(row));
+function isStyleOpen(row, column) {
+  return openStyleKeys.value.has(styleKey(row, column));
 }
 
-function toggleStyle(row) {
-  const key = styleKey(row);
+function toggleStyle(row, column) {
+  const key = styleKey(row, column);
   const next = new Set(openStyleKeys.value);
   if (next.has(key)) {
     next.delete(key);
@@ -515,16 +561,25 @@ function toggleStyle(row) {
   openStyleKeys.value = next;
 }
 
-function styleCards(row) {
-  return [...cardsForArtStyle(storedCards.value, row)].sort(compareCardsByCollectorNumber);
+function styleCards(row, column) {
+  const cards = cardsForArtStyle(storedCards.value, row);
+  const directed = column?.id === "up" || column?.id === "down"
+    ? cardsForMoveDirection(cards, column.id)
+    : cards;
+  return [...directed].sort(compareCardsByCollectorNumber);
 }
 
-function onStyleClick(row) {
+function onStyleClick(row, column) {
   if (showingStyles.value) {
-    toggleStyle(row);
+    toggleStyle(row, column);
     return;
   }
   openStyle(row);
+}
+
+function toggleGroupByArtStyle() {
+  groupByArtStyle.value = !groupByArtStyle.value;
+  openStyleKeys.value = new Set();
 }
 
 watch(routeSetCode, () => {
@@ -593,6 +648,29 @@ function openSet(row) {
         </nav>
         <span v-else>{{ title }}</span>
       </h2>
+      <div
+        v-if="canGroupByArtStyle"
+        class="price-sync-group-toggle"
+        role="group"
+        aria-label="Group changes"
+      >
+        <button
+          type="button"
+          :class="{ active: !groupByArtStyle }"
+          :aria-pressed="!groupByArtStyle"
+          @click="groupByArtStyle && toggleGroupByArtStyle()"
+        >
+          Cards
+        </button>
+        <button
+          type="button"
+          :class="{ active: groupByArtStyle }"
+          :aria-pressed="groupByArtStyle"
+          @click="!groupByArtStyle && toggleGroupByArtStyle()"
+        >
+          Art styles
+        </button>
+      </div>
     </div>
     <p v-if="intro && variant !== 'cards' && !embedded" class="price-sync-movers-intro">{{ intro }}</p>
     <div
@@ -663,19 +741,19 @@ function openSet(row) {
               :class="{
                 'has-set-icon': section.styles,
                 'has-style-toggle': showingStyles && section.styles,
-                'is-open': section.styles && isStyleOpen(row),
+                'is-open': section.styles && isStyleOpen(row, column),
                 'is-up': rowTintClass(row, column) === 'is-up',
                 'is-down': rowTintClass(row, column) === 'is-down',
               }"
               :style="priceChangeStyle(row.delta, { floor: backgroundFloor })"
-              v-bind="section.styles ? { type: 'button', 'aria-expanded': showingStyles ? String(isStyleOpen(row)) : undefined } : {}"
-              @click="section.styles ? onStyleClick(row) : undefined"
+              v-bind="section.styles ? { type: 'button', 'aria-expanded': showingStyles ? String(isStyleOpen(row, column)) : undefined } : {}"
+              @click="section.styles ? onStyleClick(row, column) : undefined"
             >
               <span
                 v-if="showingStyles && section.styles"
                 class="price-sync-style-chevron"
                 aria-hidden="true"
-              >{{ isStyleOpen(row) ? "▾" : "▸" }}</span>
+              >{{ isStyleOpen(row, column) ? "▾" : "▸" }}</span>
               <img
                 v-if="section.styles && setIcon(row)"
                 :src="setIcon(row)"
@@ -716,13 +794,14 @@ function openSet(row) {
               </strong>
             </component>
             <div
-              v-if="showingStyles && section.styles && isStyleOpen(row)"
+              v-if="showingStyles && section.styles && isStyleOpen(row, column)"
               class="price-sync-style-cards"
             >
               <PriceSyncMiniCardList
-                v-if="styleCards(row).length"
-                :rows="styleCards(row)"
+                v-if="styleCards(row, column).length"
+                :rows="styleCards(row, column)"
                 :source-cards="sourceCards"
+                :direction="column.id"
                 :variant="isDetailPage ? 'detail' : ''"
                 :background-floor="backgroundFloor"
               />

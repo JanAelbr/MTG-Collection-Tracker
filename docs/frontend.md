@@ -100,6 +100,10 @@ API calls send `X-Profile-Id`. The client cache key includes the profile id, and
 
 Favourite ★ toggles on cards and sets appear on hover. Star art styles in the filter list. Right-click a set in the catalog set browser to favourite it.
 
+Home **Risers** and **Fallers** show the same owned-single popularity flame as favourite cards. Each favourite set row shows the euro amounts that rose and fell, plus the net.
+
+A set or deck price-change page (`/changes`) lists owned risers and fallers from the last sync in separate columns. On a set page, **Cards** is the default; **Art styles** groups those same moves. A mixed art style can appear in both columns, and opening it only shows cards that moved in that column’s direction.
+
 Owned singles on Home and Collection can show a flame icon next to the name. The icon is inferred from Cardmarket sale-average changes across the last 30 collection price syncs; Cardmarket does not publish sales volume. Same-day forced collection syncs each count as one of those 30. Opening a card page still refreshes that print, but it does not add another popularity snapshot. The card detail page splits the top row evenly between the card and **Cardmarket prices**. Owned finishes show the price table and popularity graph side by side in that tile; the graph uses the default pricing strategy and keeps one point per day unless that day's price or sale signal changes. Click a Cardmarket strategy row to make it the default. The sync list stays available on demand. **Alternative versions** shrinks to its cards and **Previous & next numbers** takes the remaining width. Back is a compact control in the card title row. Owned copies always include a **Summary** tab so the finish overview stays reachable, including when only one copy is owned. The overview lists every owned finish; copies without a recorded purchase show **Unknown** for average paid.
 
 ---

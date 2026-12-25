@@ -717,10 +717,14 @@ onUnmounted(() => {
                   :to="setChangesRoute(set)"
                   class="favorite-set-delta"
                   :class="set.delta < 0 ? 'is-down' : 'is-up'"
-                  :aria-label="`Open price changes for ${setNameFor(set.setCode)}, net ${formatProfit(set.delta)}`"
+                  :aria-label="`Open price changes for ${setNameFor(set.setCode)}, rose ${formatProfit(set.up)}, fell ${formatProfit(set.down)}, net ${formatProfit(set.delta)}`"
                   title="Open price changes"
                 >
                   <strong>{{ formatProfit(set.delta) }}</strong>
+                  <span class="favorite-set-delta-split">
+                    <span class="is-up">{{ formatProfit(set.up) }}</span>
+                    <span class="is-down">{{ formatProfit(set.down) }}</span>
+                  </span>
                 </RouterLink>
               </div>
               <div v-if="isFavoriteSetOpen(set)" class="favorites-home-set-expand">

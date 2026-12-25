@@ -57,9 +57,27 @@ export function cardsForArtStyle(cards, filter) {
   ));
 }
 
-export function aggregateArtStyleMovers(cards) {
+export function cardPriceDelta(card) {
+  const raw = Number(card?.delta);
+  if (Number.isFinite(raw)) {
+    return raw;
+  }
+  return (Number(card?.current) || 0) - (Number(card?.previous) || 0);
+}
+
+export function cardsForMoveDirection(cards, direction) {
+  if (direction === "up") {
+    return (cards || []).filter((card) => cardPriceDelta(card) > 0);
+  }
+  if (direction === "down") {
+    return (cards || []).filter((card) => cardPriceDelta(card) < 0);
+  }
+  return [...(cards || [])];
+}
+
+export function aggregateArtStyleMovers(cards, { direction = "" } = {}) {
   const groups = new Map();
-  for (const card of cards || []) {
+  for (const card of cardsForMoveDirection(cards, direction)) {
     const setCode = String(card.setCode || "").trim().toUpperCase();
     const artStyle = String(card.artStyle || "").trim() || "Unknown";
     const id = `${setCode}|${artStyle}`;
