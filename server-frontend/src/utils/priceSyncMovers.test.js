@@ -3,6 +3,7 @@ import {
   aggregateArtStyleMovers,
   cardsForArtStyle,
   cardsForMoveDirection,
+  compareCardsByAbsoluteChange,
   cardsForDeckPrints,
   changeMoveCounts,
   deckImpactRows,
@@ -91,6 +92,21 @@ describe("cardsForMoveDirection", () => {
     ];
     expect(cardsForMoveDirection(cards, "up").map((card) => card.label)).toEqual(["up"]);
     expect(cardsForMoveDirection(cards, "down").map((card) => card.label)).toEqual(["down"]);
+  });
+});
+
+describe("compareCardsByAbsoluteChange", () => {
+  it("orders cards by absolute euro change, largest first", () => {
+    const cards = [
+      { label: "small-up", delta: 1.2, percent: 4 },
+      { label: "big-down", delta: -8.5, percent: -3 },
+      { label: "mid-up", delta: 4, percent: 20 },
+    ];
+    expect([...cards].sort(compareCardsByAbsoluteChange).map((card) => card.label)).toEqual([
+      "big-down",
+      "mid-up",
+      "small-up",
+    ]);
   });
 });
 

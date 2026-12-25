@@ -1,7 +1,9 @@
 <script setup>
 import { onMounted, ref } from "vue";
+import CardPopularityBadge from "../components/CardPopularityBadge.vue";
 import { fetchPricingSettings, savePricingSettings, usePricingSettings } from "../composables/pricingSettings";
 import { useSetGalleryFilter } from "../composables/setGalleryFilter";
+import { POPULARITY_RATING_LEGEND } from "../utils/cardPopularity";
 
 const { settings: pricingSettings } = usePricingSettings();
 const { showSetBrowserSubsets } = useSetGalleryFilter();
@@ -58,7 +60,7 @@ onMounted(() => {
 
 <template>
   <div class="home-page">
-    <section v-if="pricingSettings" class="home-panel">
+    <section class="home-panel">
       <h2>Display</h2>
       <p class="home-intro">
         Gallery prices show the lowest listing first, then Cardmarket trend when it
@@ -66,7 +68,7 @@ onMounted(() => {
         Price change columns compare against the previous price snapshot
         automatically.
       </p>
-      <div class="home-pricing-panel">
+      <div v-if="pricingSettings" class="home-pricing-panel">
         <label class="manager-filter">
           <span>Rows per page</span>
           <select :value="pricingSettings.pageSize" @change="updatePageSize">
@@ -120,6 +122,32 @@ onMounted(() => {
         </label>
       </div>
       <p v-if="settingsMessage" class="home-sync-message">{{ settingsMessage }}</p>
+      <div class="display-popularity-legend">
+        <h3>Popularity ratings</h3>
+        <p>
+          Owned singles can show one to three flames next to the name. The rating
+          is inferred from Cardmarket sale-average changes across the last 30
+          collection price syncs. Cardmarket does not publish sales volume.
+        </p>
+        <ul>
+          <li
+            v-for="rating in POPULARITY_RATING_LEGEND"
+            :key="rating.tier"
+            :class="`is-${rating.tier}`"
+          >
+            <CardPopularityBadge
+              v-if="rating.tier !== 'none'"
+              decorative
+              :card="{ owned: true, popularity: { tier: rating.tier } }"
+            />
+            <span v-else class="display-popularity-legend-empty" aria-hidden="true">—</span>
+            <span>
+              <strong>{{ rating.label }}</strong>
+              {{ rating.detail }}
+            </span>
+          </li>
+        </ul>
+      </div>
     </section>
   </div>
 </template>

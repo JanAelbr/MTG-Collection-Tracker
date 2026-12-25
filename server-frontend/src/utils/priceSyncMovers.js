@@ -75,6 +75,15 @@ export function cardsForMoveDirection(cards, direction) {
   return [...(cards || [])];
 }
 
+export function compareCardsByAbsoluteChange(left, right) {
+  const leftDelta = Math.abs(cardPriceDelta(left));
+  const rightDelta = Math.abs(cardPriceDelta(right));
+  if (rightDelta !== leftDelta) {
+    return rightDelta - leftDelta;
+  }
+  return Math.abs(Number(right?.percent) || 0) - Math.abs(Number(left?.percent) || 0);
+}
+
 export function aggregateArtStyleMovers(cards, { direction = "" } = {}) {
   const groups = new Map();
   for (const card of cardsForMoveDirection(cards, direction)) {

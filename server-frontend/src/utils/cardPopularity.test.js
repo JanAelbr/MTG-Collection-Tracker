@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   formatPopularityAverageChange,
+  POPULARITY_RATING_LEGEND,
   popularityChangeLabel,
   popularityDetailSummary,
+  popularityFlameCount,
   popularityHistoryPoints,
   popularityTooltip,
   showPopularityIcon,
@@ -58,6 +60,24 @@ describe("cardPopularity", () => {
       { syncedAt: "2026-12-24T11:00:00Z", saleInferred: false, value: 10 },
       { syncedAt: "2026-12-24T13:00:00Z", saleInferred: true, value: 10.5 },
       { syncedAt: "2026-12-25T12:00:00Z", saleInferred: false, value: 10.5 },
+    ]);
+  });
+
+  it("uses one to three flames for the visible popularity ratings", () => {
+    expect(popularityFlameCount({ tier: "quiet" })).toBe(1);
+    expect(popularityFlameCount({ tier: "occasional" })).toBe(1);
+    expect(popularityFlameCount({ tier: "active" })).toBe(2);
+    expect(popularityFlameCount({ tier: "hot" })).toBe(3);
+    expect(popularityFlameCount({ tier: "none" })).toBe(0);
+  });
+
+  it("lists every popularity rating for the display legend", () => {
+    expect(POPULARITY_RATING_LEGEND.map((rating) => rating.tier)).toEqual([
+      "hot",
+      "active",
+      "occasional",
+      "quiet",
+      "none",
     ]);
   });
 

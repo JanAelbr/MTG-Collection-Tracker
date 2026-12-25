@@ -8,6 +8,34 @@ const TIER_LABELS = {
   none: "No data",
 };
 
+export const POPULARITY_RATING_LEGEND = [
+  {
+    tier: "hot",
+    label: TIER_LABELS.hot,
+    detail: "Sale averages changed on at least 3 syncs, and on at least half of the compared syncs.",
+  },
+  {
+    tier: "active",
+    label: TIER_LABELS.active,
+    detail: "Sale averages changed on at least 2 syncs, and on at least 20% of the compared syncs.",
+  },
+  {
+    tier: "occasional",
+    label: TIER_LABELS.occasional,
+    detail: "At least one inferred sale, below the Active threshold.",
+  },
+  {
+    tier: "quiet",
+    label: TIER_LABELS.quiet,
+    detail: "Compared syncs exist, but no sale-average change was inferred.",
+  },
+  {
+    tier: "none",
+    label: TIER_LABELS.none,
+    detail: "Fewer than two price syncs, so sales cannot be inferred yet. No flame is shown.",
+  },
+];
+
 export function popularityTier(cardOrPopularity) {
   const popularity = cardOrPopularity?.popularity ?? cardOrPopularity;
   const tier = String(popularity?.tier || "").trim().toLowerCase();
@@ -17,6 +45,20 @@ export function popularityTier(cardOrPopularity) {
 export function popularityTierLabel(cardOrPopularity) {
   const tier = popularityTier(cardOrPopularity);
   return TIER_LABELS[tier] || "";
+}
+
+export function popularityFlameCount(cardOrPopularity) {
+  const tier = popularityTier(cardOrPopularity);
+  if (tier === "hot") {
+    return 3;
+  }
+  if (tier === "active") {
+    return 2;
+  }
+  if (tier === "occasional" || tier === "quiet") {
+    return 1;
+  }
+  return 0;
 }
 
 function cardIsOwned(card) {

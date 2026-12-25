@@ -199,7 +199,7 @@ The top bar and Collection subnav stay fixed while scrolling.
 
 | Page | Route | Purpose |
 |------|-------|---------|
-| **Display** | `/settings/display` | Page size, set browser order, tokens & promos in the gallery |
+| **Display** | `/settings/display` | Page size, set browser order, tokens & promos in the gallery, popularity rating legend |
 | **Sets** | `/settings/sets` | Load / remove set families, favourites, reload catalogs from Scryfall |
 | **Stats** | `/settings/stats` | Portfolio stats across all tracked sets |
 | **Sync** | `/settings/sync` | Cardmarket price sync; clear orphan catalogs |

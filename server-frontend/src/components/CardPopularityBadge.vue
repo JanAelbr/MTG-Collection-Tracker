@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import {
+  popularityFlameCount,
   popularityTier,
   popularityTooltip,
   showPopularityIcon,
@@ -10,6 +11,7 @@ const props = defineProps({
   card: { type: Object, default: null },
   popularity: { type: Object, default: null },
   owned: { type: Boolean, default: null },
+  decorative: { type: Boolean, default: false },
 });
 
 const source = computed(() => {
@@ -24,6 +26,7 @@ const source = computed(() => {
 
 const visible = computed(() => showPopularityIcon(source.value));
 const tier = computed(() => popularityTier(source.value));
+const flameCount = computed(() => popularityFlameCount(source.value));
 const tooltip = computed(() => popularityTooltip(source.value));
 </script>
 
@@ -32,10 +35,13 @@ const tooltip = computed(() => popularityTooltip(source.value));
     v-if="visible"
     class="card-popularity-badge"
     :class="`is-${tier}`"
-    :title="tooltip"
-    :aria-label="tooltip"
+    :title="decorative ? undefined : tooltip"
+    :aria-label="decorative ? undefined : tooltip"
+    :aria-hidden="decorative ? 'true' : undefined"
   >
     <svg
+      v-for="index in flameCount"
+      :key="index"
       class="card-popularity-badge-icon"
       viewBox="0 0 16 16"
       aria-hidden="true"

@@ -5962,21 +5962,25 @@ button.price-sync-movers-item.is-down.is-open {
 .card-popularity-badge {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   flex: 0 0 auto;
-  width: 14px;
   height: 14px;
   vertical-align: middle;
 }
 
 .card-popularity-badge-icon {
-  width: 13px;
-  height: 13px;
+  width: 11px;
+  height: 11px;
   display: block;
+  margin-left: -3px;
+}
+
+.card-popularity-badge-icon:first-child {
+  margin-left: 0;
 }
 
 .card-popularity-badge.is-hot {
-  color: #e65100;
+  color: #c62828;
 }
 
 .card-popularity-badge.is-active {
@@ -5984,11 +5988,11 @@ button.price-sync-movers-item.is-down.is-open {
 }
 
 .card-popularity-badge.is-occasional {
-  color: #fb8c00;
+  color: #f9a825;
 }
 
 .card-popularity-badge.is-quiet {
-  color: #b0b7c3;
+  color: #78909c;
 }
 
 .card-finish-badge--overlay .card-finish-badge-icon {
@@ -8473,6 +8477,87 @@ button.card-variant {
 
 .home-subset-toggle-control input {
   margin: 0;
+}
+
+.display-popularity-legend {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e8eaed;
+}
+
+.display-popularity-legend h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.display-popularity-legend p {
+  margin: 0 0 12px;
+  color: #546e7a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.display-popularity-legend ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.display-popularity-legend li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.display-popularity-legend .card-popularity-badge,
+.display-popularity-legend-empty {
+  margin-top: 1px;
+}
+
+.display-popularity-legend .card-popularity-badge {
+  height: 18px;
+}
+
+.display-popularity-legend .card-popularity-badge-icon {
+  width: 14px;
+  height: 14px;
+  margin-left: -4px;
+}
+
+.display-popularity-legend .card-popularity-badge-icon:first-child {
+  margin-left: 0;
+}
+
+.display-popularity-legend-empty {
+  display: inline-flex;
+  justify-content: center;
+  color: #90a4ae;
+  font-size: 13px;
+}
+
+.display-popularity-legend strong {
+  margin-right: 6px;
+}
+
+.display-popularity-legend li.is-hot strong {
+  color: #c62828;
+}
+
+.display-popularity-legend li.is-active strong {
+  color: #ef6c00;
+}
+
+.display-popularity-legend li.is-occasional strong {
+  color: #f57f17;
+}
+
+.display-popularity-legend li.is-quiet strong {
+  color: #546e7a;
 }
 
 .card-variant-link {

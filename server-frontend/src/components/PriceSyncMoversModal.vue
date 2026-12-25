@@ -14,7 +14,7 @@ import {
   deckImpactRows,
   deckImpactTotals,
   deckUnchangedCount,
-  compareCardsByCollectorNumber,
+  compareCardsByAbsoluteChange,
   collectPriceSyncCards,
   collectPriceSyncStyleRows,
   HOME_PRICE_TINT_FLOOR,
@@ -566,7 +566,7 @@ function styleCards(row, column) {
   const directed = column?.id === "up" || column?.id === "down"
     ? cardsForMoveDirection(cards, column.id)
     : cards;
-  return [...directed].sort(compareCardsByCollectorNumber);
+  return [...directed].sort(compareCardsByAbsoluteChange);
 }
 
 function onStyleClick(row, column) {
