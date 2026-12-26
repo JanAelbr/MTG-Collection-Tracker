@@ -18,7 +18,6 @@ import {
   popularityChangeLabel,
   popularityDetailSummary,
   popularityHistoryPoints,
-  popularityTierLabel,
 } from "../utils/cardPopularity";
 import { priceStrategyDescription } from "../utils/priceStrategies";
 import {
@@ -95,6 +94,14 @@ const popularityStrategyLabel = computed(() => (
 const popularityChartPoints = computed(() =>
   popularityHistoryPoints(selectedPopularity.value?.history, priceStrategy.value),
 );
+const popularityChartDescription = computed(() => {
+  const lines = [popularityDetailSummary(selectedPopularity.value)];
+  if (selectedPopularity.value?.lastSaleAt) {
+    lines.push(`Last inferred sale: ${formatSyncStamp(selectedPopularity.value.lastSaleAt)}`);
+  }
+  lines.push("Inferred from Cardmarket sale averages. Volume is not published.");
+  return lines.filter(Boolean).join(" ");
+});
 
 const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
 
@@ -511,15 +518,6 @@ onUnmounted(() => {
 
       <div class="card-detail-meta">
         <div class="card-detail-title-row">
-          <button
-            type="button"
-            class="card-detail-back"
-            aria-label="Back"
-            title="Back"
-            @click="router.back()"
-          >
-            ←
-          </button>
           <h1>
             {{ card.name || `${card.setCode} #${card.collectorNumber}` }}
             <CardPopularityBadge
@@ -687,29 +685,21 @@ onUnmounted(() => {
                 :strategy-label="popularityStrategyLabel"
               />
             </div>
-            <p class="card-detail-popularity-summary">
-              <span
-                v-if="popularityTierLabel(selectedPopularity)"
-                class="card-detail-guide-unit"
-              >
-                {{ popularityTierLabel(selectedPopularity) }}
+            <div class="card-detail-popularity-toolbar">
+              <span class="card-detail-popularity-help">
+                <button
+                  type="button"
+                  class="card-detail-popularity-help-btn"
+                  aria-label="Popularity details"
+                >
+                  ?
+                </button>
+                <span class="card-detail-popularity-tooltip" role="tooltip">
+                  {{ popularityChartDescription }}
+                </span>
               </span>
-              {{ popularityDetailSummary(selectedPopularity) }}
-            </p>
-            <p
-              v-if="selectedPopularity?.lastSaleAt"
-              class="card-detail-popularity-meta"
-            >
-              Last inferred sale: {{ formatSyncStamp(selectedPopularity.lastSaleAt) }}
-            </p>
-            <p class="card-detail-popularity-note">
-              Inferred from Cardmarket sale averages. Volume is not published.
-            </p>
-            <div
-              v-if="selectedPopularity?.recentChanges?.length"
-              class="card-detail-popularity-toolbar"
-            >
               <button
+                v-if="selectedPopularity?.recentChanges?.length"
                 type="button"
                 class="card-detail-popularity-list-toggle"
                 @click="showPopularityList = !showPopularityList"

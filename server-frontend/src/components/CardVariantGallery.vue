@@ -35,6 +35,7 @@ const emit = defineEmits(["select"]);
 const prevCount = ref(NEIGHBOR_BATCH);
 const nextCount = ref(NEIGHBOR_BATCH);
 const carouselRef = ref(null);
+const loadingMore = ref(false);
 
 const visibleCards = computed(() => {
   if (!props.showArrows || props.currentIndex < 0 || !props.cards.length) {
@@ -109,14 +110,38 @@ function resetWindow() {
   nextCount.value = NEIGHBOR_BATCH;
 }
 
-function showMorePrev() {
+async function loadMorePrev({ advance } = {}) {
+  if (!hasMorePrev.value || loadingMore.value) {
+    return;
+  }
+  loadingMore.value = true;
+  const list = scrollingEl();
+  const previousWidth = list?.scrollWidth || 0;
+  const previousLeft = list?.scrollLeft || 0;
   prevCount.value += NEIGHBOR_BATCH;
-  nextTick(() => scrollList("start"));
+  await nextTick();
+  if (list) {
+    list.scrollLeft = previousLeft + Math.max(0, list.scrollWidth - previousWidth);
+  }
+  carouselRef.value?.updateEnds?.();
+  loadingMore.value = false;
+  if (advance) {
+    carouselRef.value?.scrollByDirection?.(-1);
+  }
 }
 
-function showMoreNext() {
+async function loadMoreNext({ advance } = {}) {
+  if (!hasMoreNext.value || loadingMore.value) {
+    return;
+  }
+  loadingMore.value = true;
   nextCount.value += NEIGHBOR_BATCH;
-  nextTick(() => scrollList("end"));
+  await nextTick();
+  carouselRef.value?.updateEnds?.();
+  loadingMore.value = false;
+  if (advance) {
+    carouselRef.value?.scrollByDirection?.(1);
+  }
 }
 
 watch(
@@ -125,8 +150,14 @@ watch(
     resetWindow();
     await nextTick();
     scrollList("center");
+    carouselRef.value?.updateEnds?.();
   },
 );
+
+watch(visibleCards, async () => {
+  await nextTick();
+  carouselRef.value?.updateEnds?.();
+});
 
 onMounted(() => {
   nextTick(() => scrollList("center"));
@@ -138,34 +169,16 @@ function onSelect(card) {
 
 <template>
   <section v-if="cards.length" class="card-detail-panel card-detail-gallery">
-    <div v-if="showArrows" class="card-neighbor-header">
-      <h2>{{ title }}</h2>
-      <div class="card-neighbor-arrows">
-        <button
-          type="button"
-          class="card-neighbor-arrow card-neighbor-arrow-prev"
-          :class="{ 'is-hidden': !hasMorePrev }"
-          aria-label="More previous cards"
-          title="More previous cards"
-          @click="showMorePrev"
-        >
-          ←
-        </button>
-        <button
-          type="button"
-          class="card-neighbor-arrow card-neighbor-arrow-next"
-          :class="{ 'is-hidden': !hasMoreNext }"
-          aria-label="More next cards"
-          title="More next cards"
-          @click="showMoreNext"
-        >
-          →
-        </button>
-      </div>
-    </div>
-    <h2 v-else>{{ title }}</h2>
+    <h2>{{ title }}</h2>
 
-    <EdgeCarousel ref="carouselRef" :label="title || 'cards'">
+    <EdgeCarousel
+      ref="carouselRef"
+      :label="title || 'cards'"
+      :has-more-prev="hasMorePrev"
+      :has-more-next="hasMoreNext"
+      @need-prev="loadMorePrev"
+      @need-next="loadMoreNext"
+    >
     <div :class="listClass">
       <template v-for="card in visibleCards" :key="`${card.setCode}-${card.collectorNumber}-${card.artStyle || ''}`">
         <button
@@ -184,36 +197,33 @@ function onSelect(card) {
               />
               <div v-else class="card-variant-image card-variant-image-empty" />
             </div>
-            <p class="card-variant-caption">
-              <CardSetSymbol
-                :set-code="card.setCode"
-                :family-root="card.familyRoot || ''"
-                variant="generic"
-                :size="12"
-              />
-              <CollectionSetLink :set-code="card.setCode" :art-style="card.artStyle || ''" />
-              · {{ collectorNumberLabel(card) }}
-            </p>
-            <p v-if="showName" class="card-variant-name">
-              <CardSetSymbol
-                :set-code="card.setCode"
-                :family-root="card.familyRoot || ''"
-                :rarity="card.rarity || ''"
-              />
-              <span>{{ card.name }}</span>
-              <CardFinishBadge :card="card" :finish="finish" compact />
-            </p>
-            <div class="card-variant-prices">
-              <template v-for="finishOption in [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED]" :key="finishOption">
-                <div
-                  v-if="hasFinish(card, finishOption)"
-                  class="card-variant-price-row"
-                  :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
-                >
-                  <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
-                  <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
-                </div>
-              </template>
+            <div class="card-variant-overlay">
+              <p class="card-variant-caption">
+                <CardSetSymbol
+                  :set-code="card.setCode"
+                  :family-root="card.familyRoot || ''"
+                  variant="generic"
+                  :size="12"
+                />
+                <CollectionSetLink :set-code="card.setCode" :art-style="card.artStyle || ''" />
+                · {{ collectorNumberLabel(card) }}
+              </p>
+              <p v-if="showName" class="card-variant-name" :title="card.name">
+                <span class="card-variant-name-text">{{ card.name }}</span>
+                <CardFinishBadge :card="card" :finish="finish" compact />
+              </p>
+              <div class="card-variant-prices">
+                <template v-for="finishOption in [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED]" :key="finishOption">
+                  <div
+                    v-if="hasFinish(card, finishOption)"
+                    class="card-variant-price-row"
+                    :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
+                  >
+                    <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
+                    <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
+                  </div>
+                </template>
+              </div>
             </div>
           </div>
         </button>
@@ -232,36 +242,33 @@ function onSelect(card) {
               />
               <div v-else class="card-variant-image card-variant-image-empty" />
             </div>
-            <p class="card-variant-caption">
-              <CardSetSymbol
-                :set-code="card.setCode"
-                :family-root="card.familyRoot || ''"
-                variant="generic"
-                :size="12"
-              />
-              <CollectionSetLink :set-code="card.setCode" :art-style="card.artStyle || ''" />
-              · {{ collectorNumberLabel(card) }}
-            </p>
-            <p v-if="showName" class="card-variant-name">
-              <CardSetSymbol
-                :set-code="card.setCode"
-                :family-root="card.familyRoot || ''"
-                :rarity="card.rarity || ''"
-              />
-              <span>{{ card.name }}</span>
-              <CardFinishBadge :card="card" :finish="finish" compact />
-            </p>
-            <div class="card-variant-prices">
-              <template v-for="finishOption in [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED]" :key="finishOption">
-                <div
-                  v-if="hasFinish(card, finishOption)"
-                  class="card-variant-price-row"
-                  :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
-                >
-                  <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
-                  <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
-                </div>
-              </template>
+            <div class="card-variant-overlay">
+              <p class="card-variant-caption">
+                <CardSetSymbol
+                  :set-code="card.setCode"
+                  :family-root="card.familyRoot || ''"
+                  variant="generic"
+                  :size="12"
+                />
+                <CollectionSetLink :set-code="card.setCode" :art-style="card.artStyle || ''" />
+                · {{ collectorNumberLabel(card) }}
+              </p>
+              <p v-if="showName" class="card-variant-name" :title="card.name">
+                <span class="card-variant-name-text">{{ card.name }}</span>
+                <CardFinishBadge :card="card" :finish="finish" compact />
+              </p>
+              <div class="card-variant-prices">
+                <template v-for="finishOption in [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED]" :key="finishOption">
+                  <div
+                    v-if="hasFinish(card, finishOption)"
+                    class="card-variant-price-row"
+                    :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
+                  >
+                    <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
+                    <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
+                  </div>
+                </template>
+              </div>
             </div>
           </div>
         </RouterLink>
@@ -276,36 +283,33 @@ function onSelect(card) {
               />
               <div v-else class="card-variant-image card-variant-image-empty" />
             </div>
-            <p class="card-variant-caption">
-              <CardSetSymbol
-                :set-code="card.setCode"
-                :family-root="card.familyRoot || ''"
-                variant="generic"
-                :size="12"
-              />
-              <CollectionSetLink :set-code="card.setCode" :art-style="card.artStyle || ''" />
-              · {{ collectorNumberLabel(card) }}
-            </p>
-            <p v-if="showName" class="card-variant-name">
-              <CardSetSymbol
-                :set-code="card.setCode"
-                :family-root="card.familyRoot || ''"
-                :rarity="card.rarity || ''"
-              />
-              <span>{{ card.name }}</span>
-              <CardFinishBadge :card="card" :finish="finish" compact />
-            </p>
-            <div class="card-variant-prices">
-              <template v-for="finishOption in [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED]" :key="finishOption">
-                <div
-                  v-if="hasFinish(card, finishOption)"
-                  class="card-variant-price-row"
-                  :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
-                >
-                  <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
-                  <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
-                </div>
-              </template>
+            <div class="card-variant-overlay">
+              <p class="card-variant-caption">
+                <CardSetSymbol
+                  :set-code="card.setCode"
+                  :family-root="card.familyRoot || ''"
+                  variant="generic"
+                  :size="12"
+                />
+                <CollectionSetLink :set-code="card.setCode" :art-style="card.artStyle || ''" />
+                · {{ collectorNumberLabel(card) }}
+              </p>
+              <p v-if="showName" class="card-variant-name" :title="card.name">
+                <span class="card-variant-name-text">{{ card.name }}</span>
+                <CardFinishBadge :card="card" :finish="finish" compact />
+              </p>
+              <div class="card-variant-prices">
+                <template v-for="finishOption in [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED]" :key="finishOption">
+                  <div
+                    v-if="hasFinish(card, finishOption)"
+                    class="card-variant-price-row"
+                    :class="{ 'card-variant-price-row-highlight': finishOption !== FINISH_NONFOIL }"
+                  >
+                    <span class="card-variant-key">{{ cardFinishLabel(card, finishOption) }}</span>
+                    <span>{{ formatEuro(marketValueForFinish(card, finishOption)) }}</span>
+                  </div>
+                </template>
+              </div>
             </div>
           </div>
         </div>

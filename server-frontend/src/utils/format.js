@@ -20,6 +20,24 @@ export function formatSyncStamp(value, { compact = false } = {}) {
   return date.toLocaleString(undefined, options);
 }
 
+export function formatSyncDate(value, { compact = false } = {}) {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return String(value);
+  }
+  const options = {
+    day: "numeric",
+    month: "short",
+  };
+  if (!compact) {
+    options.year = "numeric";
+  }
+  return date.toLocaleDateString(undefined, options);
+}
+
 export function formatEuro(value) {
   if (value == null || Number.isNaN(value)) {
     return "Unknown";

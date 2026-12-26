@@ -1,9 +1,13 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
-defineProps({
+const props = defineProps({
   label: { type: String, default: "items" },
+  hasMorePrev: { type: Boolean, default: false },
+  hasMoreNext: { type: Boolean, default: false },
 });
+
+const emit = defineEmits(["need-prev", "need-next"]);
 
 const scroller = ref(null);
 const canScroll = ref(false);
@@ -11,6 +15,7 @@ const canPrev = ref(false);
 const canNext = ref(false);
 
 let resizeObserver = null;
+const EDGE_PX = 24;
 
 function updateEnds() {
   const el = scroller.value;
@@ -18,9 +23,9 @@ function updateEnds() {
     return;
   }
   const max = el.scrollWidth - el.clientWidth;
-  canScroll.value = max > 2;
-  canPrev.value = el.scrollLeft > 2;
-  canNext.value = el.scrollLeft < max - 2;
+  canScroll.value = max > 2 || props.hasMorePrev || props.hasMoreNext;
+  canPrev.value = el.scrollLeft > 2 || props.hasMorePrev;
+  canNext.value = el.scrollLeft < max - 2 || props.hasMoreNext;
 }
 
 function scrollItem(el) {
@@ -43,15 +48,50 @@ function scrollStep(el) {
   return item.getBoundingClientRect().width + gap;
 }
 
+function atStart(el) {
+  return el.scrollLeft <= 2;
+}
+
+function atEnd(el) {
+  return el.scrollLeft >= el.scrollWidth - el.clientWidth - 2;
+}
+
+function requestMore(direction, advance) {
+  emit(direction < 0 ? "need-prev" : "need-next", { advance });
+}
+
 function scrollByDirection(direction) {
   const el = scroller.value;
   if (!el) {
+    return;
+  }
+  if (direction < 0 && atStart(el) && props.hasMorePrev) {
+    requestMore(-1, true);
+    return;
+  }
+  if (direction > 0 && atEnd(el) && props.hasMoreNext) {
+    requestMore(1, true);
     return;
   }
   el.scrollBy({
     left: direction * scrollStep(el) * 3,
     behavior: "smooth",
   });
+}
+
+function onScroll() {
+  updateEnds();
+  const el = scroller.value;
+  if (!el) {
+    return;
+  }
+  const max = el.scrollWidth - el.clientWidth;
+  if (el.scrollLeft <= EDGE_PX && props.hasMorePrev) {
+    requestMore(-1, false);
+  }
+  if (el.scrollLeft >= max - EDGE_PX && props.hasMoreNext) {
+    requestMore(1, false);
+  }
 }
 
 function observe() {
@@ -67,6 +107,11 @@ function observe() {
   }
 }
 
+watch(
+  () => [props.hasMorePrev, props.hasMoreNext],
+  () => updateEnds(),
+);
+
 onMounted(async () => {
   await nextTick();
   observe();
@@ -77,7 +122,7 @@ onUnmounted(() => {
   resizeObserver?.disconnect();
 });
 
-defineExpose({ scroller });
+defineExpose({ scroller, updateEnds, scrollByDirection });
 </script>
 
 <template>
@@ -94,7 +139,7 @@ defineExpose({ scroller });
     <div
       ref="scroller"
       class="edge-carousel-scroller"
-      @scroll="updateEnds"
+      @scroll="onScroll"
     >
       <slot />
     </div>

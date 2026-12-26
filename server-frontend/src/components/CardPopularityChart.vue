@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from "vue";
-import { formatEuro, formatSyncStamp } from "../utils/format";
+import { formatEuro, formatSyncDate } from "../utils/format";
 
 const props = defineProps({
   points: { type: Array, default: () => [] },
@@ -53,8 +53,8 @@ const chart = computed(() => {
     yMax,
     yMinLabel,
     yMaxLabel,
-    firstLabel: formatSyncStamp(coords[0]?.syncedAt, { compact: true }),
-    lastLabel: formatSyncStamp(coords[coords.length - 1]?.syncedAt, { compact: true }),
+    firstLabel: formatSyncDate(coords[0]?.syncedAt, { compact: true }),
+    lastLabel: formatSyncDate(coords[coords.length - 1]?.syncedAt, { compact: true }),
   };
 });
 </script>
@@ -112,7 +112,7 @@ const chart = computed(() => {
         :cy="point.y"
         r="3.5"
       >
-        <title>{{ formatSyncStamp(point.syncedAt) }} · {{ formatEuro(point.value) }}{{ point.saleInferred ? " · sale inferred" : "" }}</title>
+        <title>{{ formatSyncDate(point.syncedAt) }} · {{ formatEuro(point.value) }}{{ point.saleInferred ? " · sale inferred" : "" }}</title>
       </circle>
       <text
         class="card-popularity-chart-label"
