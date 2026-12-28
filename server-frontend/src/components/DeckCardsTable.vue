@@ -67,15 +67,24 @@ function sortIndicator(field) {
   if (props.sortField !== field) {
     return "";
   }
-  return props.sortDir === "asc" ? " ↑" : " ↓";
+  return props.sortDir === "asc" ? "↑" : "↓";
 }
 
 function sortHeaderClass(field, className) {
   return {
     [className]: true,
+    "manager-table-sort-header": true,
     "is-sortable": true,
     "is-sorted": props.sortField === field,
   };
+}
+
+function sortAriaLabel(column) {
+  const indicator = sortIndicator(column.field);
+  if (!indicator) {
+    return `Sort by ${column.label}`;
+  }
+  return `Sort by ${column.label} (${props.sortDir === "asc" ? "ascending" : "descending"})`;
 }
 
 function cardRoute(card) {
@@ -157,7 +166,7 @@ const hasGroups = computed(() => (props.groups || []).length > 0);
 
 <template>
   <div class="deck-table-browser-scroll">
-    <table class="reports-table deck-cards-table deck-table-browser">
+    <table class="manager-table manager-table-compact deck-cards-table deck-table-browser">
       <thead>
         <tr>
           <th
@@ -170,10 +179,18 @@ const hasGroups = computed(() => (props.groups || []).length > 0);
             <button
               v-if="column.sortable"
               type="button"
-              class="deck-table-sort-btn"
+              class="manager-table-sort-button"
+              :aria-label="sortAriaLabel(column)"
               @click="emit('toggle-sort', column.field)"
             >
-              {{ column.label }}{{ sortIndicator(column.field) }}
+              <span>{{ column.label }}</span>
+              <span
+                v-if="sortIndicator(column.field)"
+                class="manager-table-sort-indicator"
+                aria-hidden="true"
+              >
+                {{ sortIndicator(column.field) }}
+              </span>
             </button>
             <template v-else>{{ column.label }}</template>
           </th>
@@ -299,7 +316,7 @@ const hasGroups = computed(() => (props.groups || []).length > 0);
                   </button>
                 </div>
               </td>
-              <td class="deck-col-name">
+              <td class="deck-col-name" :title="card.cardName || ''">
                 <CardPreview
                   :image-uri="card.imageUri"
                   :image-uri-back="card.imageUriBack || ''"
@@ -355,7 +372,7 @@ const hasGroups = computed(() => (props.groups || []).length > 0);
               <td class="deck-col-type" :title="card.typeLine || ''">
                 <span class="deck-type-line">{{ card.typeLine || "—" }}</span>
               </td>
-              <td class="deck-col-set">
+              <td class="deck-col-set" :title="card.setLabel || card.setCode || ''">
                 <span class="deck-set-cell">
                   <CardSetSymbol
                     v-if="card.setCode"
@@ -367,7 +384,7 @@ const hasGroups = computed(() => (props.groups || []).length > 0);
                   <CollectionSetLink
                     :set-code="card.setCode || ''"
                     :art-style="card.artStyle || ''"
-                    :label="card.setLabel || card.setCode || ''"
+                    :label="card.setCode || ''"
                   />
                   <span v-if="card.collectorNumber" class="deck-collector-number">
                     #{{ card.collectorNumber }}
@@ -383,7 +400,10 @@ const hasGroups = computed(() => (props.groups || []).length > 0);
                 {{ card.cmc == null || Number.isNaN(Number(card.cmc)) ? "—" : Number(card.cmc) }}
               </td>
               <td class="deck-col-pt">{{ powerToughness(card) }}</td>
-              <td class="deck-col-roles">
+              <td
+                class="deck-col-roles"
+                :title="formatCardRoles(card.roles).join(', ') || ''"
+              >
                 <template v-if="formatCardRoles(card.roles).length">
                   <span
                     v-for="label in formatCardRoles(card.roles)"

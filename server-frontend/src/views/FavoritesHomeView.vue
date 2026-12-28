@@ -36,11 +36,12 @@ import {
   collectPriceSyncCards,
   compareCardsByCollectorNumber,
   firstPriceSyncCards,
-  familySetCounts,
   favoriteArtStyleDayRows,
   favoriteCardDayRows,
   favoriteSetDayRows,
   favoriteSetsDayTotal,
+  sortRowsByAbsDelta,
+  splitFavoriteSets,
   rankMoverRows,
 } from "../utils/priceSyncMovers";
 
@@ -101,28 +102,28 @@ function sortChangedFirst(rows) {
   });
 }
 
-const favoriteSetDayTiles = computed(() =>
-  favoriteSetDayRows(sets.value, lastSyncCards.value, {
-    catalogSets: catalogSets.value,
+const splitFavoriteSetRows = computed(() =>
+  splitFavoriteSets(sets.value, catalogSets.value, {
     includeHiddenSubsets: showSetBrowserSubsets.value,
-  }).map((row) => ({
+  }),
+);
+const favoriteSetDayTiles = computed(() =>
+  favoriteSetDayRows(splitFavoriteSetRows.value, lastSyncCards.value).map((row) => ({
     ...row,
     label: setNameFor(row.setCode),
   })),
 );
 const favoriteSetSummaries = computed(() => {
   const tiles = new Map(favoriteSetDayTiles.value.map((row) => [row.setCode, row]));
-  return sets.value.map((set) => {
+  const rows = splitFavoriteSetRows.value.map((set) => {
     const setCode = String(set.setCode || "").trim().toUpperCase();
     const tile = tiles.get(setCode);
-    const memberCodes = tile?.memberCodes?.length ? tile.memberCodes : [setCode];
-    const counts = familySetCounts(memberCodes, catalogSets.value, set);
     return {
       ...set,
       setCode,
-      memberCodes,
-      ownedCount: counts.ownedCount,
-      catalogCount: counts.catalogCount,
+      memberCodes: [setCode],
+      ownedCount: set.ownedCount ?? null,
+      catalogCount: set.catalogCount ?? null,
       up: tile?.up || 0,
       down: tile?.down || 0,
       delta: tile?.delta || 0,
@@ -130,6 +131,7 @@ const favoriteSetSummaries = computed(() => {
       downCount: tile?.downCount || 0,
     };
   });
+  return sortRowsByAbsDelta(rows);
 });
 const favoriteSetsTotal = computed(() =>
   favoriteSetsDayTotal(favoriteSetDayTiles.value, lastSyncCards.value),
@@ -163,30 +165,6 @@ function openLastPriceMovers() {
   router.push(homeChangesRoute());
 }
 
-const openFavoriteSets = ref(new Set());
-
-function favoriteSetCode(set) {
-  return String(set?.setCode || "").trim().toUpperCase();
-}
-
-function isFavoriteSetOpen(set) {
-  return openFavoriteSets.value.has(favoriteSetCode(set));
-}
-
-function toggleFavoriteSet(set) {
-  const code = favoriteSetCode(set);
-  if (!code) {
-    return;
-  }
-  const next = new Set(openFavoriteSets.value);
-  if (next.has(code)) {
-    next.delete(code);
-  } else {
-    next.add(code);
-  }
-  openFavoriteSets.value = next;
-}
-
 function cardRoute(card) {
   return {
     name: "card",
@@ -203,17 +181,6 @@ function favoriteSetOwnedCaption(set) {
     return "";
   }
   return `${set.ownedCount} of ${set.catalogCount} owned`;
-}
-
-function favoriteSetChangeCaption(set) {
-  const parts = [];
-  if (set.upCount) {
-    parts.push(`${set.upCount} rose`);
-  }
-  if (set.downCount) {
-    parts.push(`${set.downCount} fell`);
-  }
-  return parts.join(" · ");
 }
 
 function openFavoriteCard(row) {
@@ -315,8 +282,7 @@ function styleToday(style) {
 }
 
 function setRoute(set) {
-  const family = (set.memberCodes || []).length > 1;
-  return collectionRouteForSet(set.setCode, "", family);
+  return collectionRouteForSet(set.setCode);
 }
 
 function setChangesRoute(set) {
@@ -674,7 +640,6 @@ onUnmounted(() => {
               v-for="set in favoriteSetSummaries"
               :key="set.setCode"
               class="favorites-home-set-card"
-              :class="{ 'is-open': isFavoriteSetOpen(set) }"
             >
               <div class="favorites-home-set-main">
                 <RouterLink
@@ -691,51 +656,41 @@ onUnmounted(() => {
                     loading="lazy"
                   >
                 </RouterLink>
-                <button
-                  type="button"
-                  class="favorites-home-set-expand-hit"
-                  :aria-expanded="isFavoriteSetOpen(set)"
-                  :aria-label="`${isFavoriteSetOpen(set) ? 'Collapse' : 'Expand'} ${setNameFor(set.setCode)}`"
-                  :title="isFavoriteSetOpen(set) ? 'Collapse' : 'Expand'"
-                  @click="toggleFavoriteSet(set)"
+                <RouterLink
+                  :to="setChangesRoute(set)"
+                  class="favorites-home-set-summary"
+                  :aria-label="`Open price changes for ${setNameFor(set.setCode)}, ${set.ownedCount} of ${set.catalogCount} owned, ${set.upCount} rose ${formatProfit(set.up)}, ${set.downCount} fell ${formatProfit(set.down)}, net ${formatProfit(set.delta)}`"
+                  title="Open price changes"
                 >
-                  <span class="favorites-home-set-meta">
-                    <strong>{{ setNameFor(set.setCode) }}</strong>
+                  <span class="favorites-home-set-heading">
+                    <span class="favorites-home-set-meta">
+                      <strong>{{ setNameFor(set.setCode) }}</strong>
+                    </span>
+                    <span
+                      class="favorite-set-delta"
+                      :class="set.delta < 0 ? 'is-down' : 'is-up'"
+                    >
+                      <strong>{{ formatProfit(set.delta) }}</strong>
+                    </span>
+                  </span>
+                  <span class="favorites-home-set-figures">
                     <span v-if="favoriteSetOwnedCaption(set)" class="favorites-home-set-caption is-owned">
                       {{ favoriteSetOwnedCaption(set) }}
                     </span>
-                    <span
-                      v-if="showChangedOnly && favoriteSetChangeCaption(set)"
-                      class="favorites-home-set-caption"
-                    >
-                      {{ favoriteSetChangeCaption(set) }}
+                    <span class="favorites-home-set-moves">
+                      <span class="favorites-home-set-figure is-up">
+                        <span class="favorites-home-figure-label">Rose</span>
+                        <span>{{ formatProfit(set.up) }}</span>
+                        <strong>({{ set.upCount }})</strong>
+                      </span>
+                      <span class="favorites-home-set-figure is-down">
+                        <span class="favorites-home-figure-label">Fell</span>
+                        <span>{{ formatProfit(set.down) }}</span>
+                        <strong>({{ set.downCount }})</strong>
+                      </span>
                     </span>
                   </span>
-                  <span class="favorites-home-set-chevron" aria-hidden="true"></span>
-                </button>
-                <RouterLink
-                  :to="setChangesRoute(set)"
-                  class="favorite-set-delta"
-                  :class="set.delta < 0 ? 'is-down' : 'is-up'"
-                  :aria-label="`Open price changes for ${setNameFor(set.setCode)}, rose ${formatProfit(set.up)}, fell ${formatProfit(set.down)}, net ${formatProfit(set.delta)}`"
-                  title="Open price changes"
-                >
-                  <strong>{{ formatProfit(set.delta) }}</strong>
-                  <span class="favorite-set-delta-split">
-                    <span class="is-up">{{ formatProfit(set.up) }}</span>
-                    <span class="is-down">{{ formatProfit(set.down) }}</span>
-                  </span>
                 </RouterLink>
-              </div>
-              <div v-if="isFavoriteSetOpen(set)" class="favorites-home-set-expand">
-                <PriceSyncMoversPanel
-                  embedded
-                  :fixed-set-code="set.setCode"
-                  :cards="lastSyncCards"
-                  :movers="lastPriceSyncOutcome?.movers"
-                  :set-day-tiles="favoriteSetDayTiles"
-                  :source-cards="displayCards"
-                />
               </div>
             </div>
           </div>

@@ -120,10 +120,11 @@ function ownershipState(card) {
           v-if="cardRoute(card)"
           :to="cardRoute(card)"
           class="deck-card-grid-name deck-card-grid-name-link"
+          :title="card.cardName || ''"
         >
           {{ card.cardName }}
         </RouterLink>
-        <span v-else class="deck-card-grid-name">{{ card.cardName }}</span>
+        <span v-else class="deck-card-grid-name" :title="card.cardName || ''">{{ card.cardName }}</span>
         <CardFinishBadge :card="card" compact />
       </span>
       <span class="deck-card-grid-meta">

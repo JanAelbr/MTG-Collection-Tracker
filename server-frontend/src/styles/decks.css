@@ -854,7 +854,7 @@
   scroll-margin-top: 12px;
 }
 
-.decks-page.is-table-browser {
+.decks-page.is-deck-detail {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -863,7 +863,7 @@
   box-sizing: border-box;
 }
 
-.decks-page.is-table-browser .deck-detail.is-table-browser {
+.decks-page.is-deck-detail .deck-detail {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -871,24 +871,29 @@
   height: 100%;
 }
 
-.decks-page .deck-cards-panel.table-panel.is-table-browser {
+.decks-page.is-deck-detail .deck-cards-panel.table-panel {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  padding: 12px 16px 16px;
 }
 
-.decks-page .deck-cards-panel.is-table-browser .deck-cards-sticky {
+.decks-page.is-deck-detail .deck-cards-sticky {
   position: static;
   flex: 0 0 auto;
-  margin: 0 0 8px;
-  padding: 0 0 10px;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid #eef0f2;
-  backdrop-filter: none;
+}
+
+.decks-page.is-deck-detail .deck-cards-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.decks-page.is-deck-detail .deck-cards-commander-pane {
+  top: 0;
 }
 
 .decks-page .deck-cards-layout.is-table-browser {
@@ -919,24 +924,6 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.94);
   -webkit-overflow-scrolling: touch;
-}
-
-.decks-page .deck-detail-back {
-  display: inline-flex;
-  align-items: center;
-  margin: 0 0 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #2e7d32;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.decks-page .deck-detail-back:hover {
-  text-decoration: underline;
 }
 
 .decks-browser-page {
@@ -1924,9 +1911,8 @@
 }
 
 .decks-page .deck-owned-cell {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .decks-page .deck-owned-partial {
@@ -3556,7 +3542,9 @@
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 9px;
+  border-radius: 6.5% / 4.6%;
+  background: #000;
+  overflow: hidden;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
 
@@ -3565,7 +3553,9 @@
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 9px;
+  border-radius: 6.5% / 4.6%;
+  background: #000;
+  overflow: hidden;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
 
@@ -3608,8 +3598,12 @@
 }
 
 .decks-page .deck-card-grid-name {
+  min-width: 0;
+  overflow: hidden;
   color: #222;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .decks-page .deck-card-grid-name-link {
@@ -3640,8 +3634,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .decks-page .deck-card-grid-heading-section {
@@ -3733,30 +3730,50 @@
 
 .decks-page .deck-cards-table {
   table-layout: auto;
-  width: max(100%, 1480px);
-  border-collapse: separate;
-  border-spacing: 0;
+  width: 100%;
+  min-width: 1280px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.decks-page .deck-cards-table th,
+.decks-page .deck-cards-table td {
+  box-sizing: border-box;
 }
 
 .decks-page .deck-cards-table thead th {
   position: sticky;
   top: 0;
   z-index: 3;
-  padding: 8px 10px;
+  padding: 10px 12px;
   background: #fafafa;
   box-shadow: inset 0 -1px 0 #eef0f2;
   white-space: nowrap;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
 }
 
-.decks-page .deck-cards-table thead th.is-sorted {
+.decks-page .deck-cards-table thead th.is-sorted,
+.decks-page .deck-cards-table thead th.is-sorted .manager-table-sort-button {
   color: #1b5e20;
 }
 
+.decks-page .deck-cards-table .manager-table-sort-button {
+  padding: 0;
+}
+
 .decks-page .deck-cards-table tbody td {
-  padding: 6px 10px;
+  padding: 10px 12px;
   vertical-align: middle;
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.92);
+  background: #fff;
+  border-bottom: 1px solid #eef0f2;
+}
+
+.decks-page .deck-cards-table tbody tr.deck-cards-row:hover td {
+  background: #f3f8f4;
 }
 
 .decks-page .deck-cards-table .deck-cards-row.is-partial td {
@@ -3767,39 +3784,36 @@
   background: rgba(255, 235, 238, 0.45);
 }
 
-.deck-table-sort-btn {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.decks-page .deck-cards-table thead th.is-sorted .deck-table-sort-btn,
-.deck-table-sort-btn:hover {
-  color: #1b5e20;
-}
-
 .decks-page .deck-cards-table .deck-col-mana {
-  width: 64px;
+  width: 88px;
   text-align: center;
 }
 
 .decks-page .deck-cards-table .deck-col-qty {
-  width: 148px;
-  min-width: 148px;
-  white-space: normal;
+  width: 156px;
+  min-width: 156px;
 }
 
 .decks-page .deck-cards-table .deck-col-name {
-  min-width: 220px;
-  white-space: normal;
+  min-width: 200px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.decks-page .deck-cards-table .deck-cards-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.decks-page .deck-cards-table .deck-cards-name-row .reports-card-link,
+.decks-page .deck-cards-table .deck-cards-name-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .decks-page .deck-cards-table .deck-col-name .deck-cheapest-alternative {
@@ -3814,23 +3828,24 @@
 }
 
 .decks-page .deck-cards-table .deck-col-type {
-  min-width: 180px;
-  max-width: 260px;
-  white-space: normal;
+  min-width: 160px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .decks-page .deck-cards-table .deck-type-line {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  display: block;
   overflow: hidden;
-  white-space: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 1.25;
 }
 
 .decks-page .deck-cards-table .deck-col-set {
-  min-width: 150px;
-  white-space: normal;
+  min-width: 112px;
+  max-width: 140px;
+  overflow: hidden;
 }
 
 .decks-page .deck-cards-table .deck-set-cell {
@@ -3838,6 +3853,13 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.decks-page .deck-cards-table .deck-set-cell .collection-set-link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .decks-page .deck-cards-table .deck-collector-number {
@@ -3846,32 +3868,55 @@
 }
 
 .decks-page .deck-cards-table .deck-col-finish,
-.decks-page .deck-cards-table .deck-col-rarity,
+.decks-page .deck-cards-table .deck-col-rarity {
+  width: 84px;
+}
+
 .decks-page .deck-cards-table .deck-col-cmc,
 .decks-page .deck-cards-table .deck-col-pt {
-  width: 72px;
+  width: 56px;
 }
 
 .decks-page .deck-cards-table .deck-col-art {
-  min-width: 96px;
-  max-width: 140px;
+  min-width: 100px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .decks-page .deck-cards-table .deck-col-roles {
-  min-width: 140px;
-  max-width: 220px;
-  white-space: normal;
+  min-width: 108px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .decks-page .deck-cards-table .deck-col-unit,
 .decks-page .deck-cards-table .deck-col-value,
-.decks-page .deck-cards-table .deck-col-bought,
-.decks-page .deck-cards-table .deck-col-profit {
-  width: 92px;
+.decks-page .deck-cards-table thead th.deck-col-unit,
+.decks-page .deck-cards-table thead th.deck-col-value {
+  width: 120px;
+  min-width: 120px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.decks-page .deck-cards-table .deck-col-bought,
+.decks-page .deck-cards-table .deck-col-profit,
+.decks-page .deck-cards-table thead th.deck-col-bought,
+.decks-page .deck-cards-table thead th.deck-col-profit {
+  width: 84px;
+  min-width: 84px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.decks-page .deck-cards-table thead th.deck-col-unit .manager-table-sort-button,
+.decks-page .deck-cards-table thead th.deck-col-value .manager-table-sort-button,
+.decks-page .deck-cards-table thead th.deck-col-bought .manager-table-sort-button,
+.decks-page .deck-cards-table thead th.deck-col-profit .manager-table-sort-button {
+  justify-content: flex-end;
+  text-align: right;
 }
 
 .decks-page .deck-cards-table .deck-col-profit.is-profit {
@@ -3883,8 +3928,9 @@
 }
 
 .decks-page .deck-cards-table .deck-col-owned {
-  width: 108px;
-  white-space: normal;
+  width: 112px;
+  min-width: 112px;
+  white-space: nowrap;
 }
 
 .deck-role-chip {

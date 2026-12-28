@@ -333,6 +333,49 @@ export function catalogVisibleFamilyCodes(set, catalogSets, { includeHiddenSubse
   return code ? [code] : [];
 }
 
+/** Expand favourite sets into one row per catalog-visible family member. */
+export function splitFavoriteSets(sets, catalogSets, { includeHiddenSubsets = false } = {}) {
+  const catalog = catalogByCode(catalogSets);
+  const favoriteCodes = new Set(
+    (sets || [])
+      .map((set) => String(set?.setCode || "").trim().toUpperCase())
+      .filter(Boolean),
+  );
+  const result = [];
+  const seen = new Set();
+  for (const set of sets || []) {
+    const favoriteCode = String(set?.setCode || "").trim().toUpperCase();
+    const members = catalog.size
+      ? catalogVisibleFamilyCodes(set, catalogSets, { includeHiddenSubsets })
+      : (favoriteCode ? [favoriteCode] : []);
+    for (const code of members) {
+      if (!code || seen.has(code)) {
+        continue;
+      }
+      const meta = catalog.get(code) || {};
+      const same = code === favoriteCode;
+      const ownedCount = meta.ownedCount ?? (same ? set.ownedCount : null);
+      if (!favoriteCodes.has(code) && ownedCount != null && Number(ownedCount) === 0) {
+        continue;
+      }
+      seen.add(code);
+      result.push({
+        ...set,
+        ...meta,
+        setCode: code,
+        label: meta.label || meta.name || (same ? (set.label || set.name || set.setName) : code),
+        name: meta.name || (same ? set.name : "") || meta.label || code,
+        iconUri: meta.iconUri || (same ? set.iconUri : "") || "",
+        familyRoot: meta.familyRoot || set.familyRoot || code,
+        familyMembers: meta.familyMembers || set.familyMembers || [code],
+        ownedCount,
+        catalogCount: meta.catalogCount ?? (same ? set.catalogCount : null),
+      });
+    }
+  }
+  return result;
+}
+
 /** Owned and catalog totals for the same visible family the day-change counts use. */
 export function familySetCounts(memberCodes, catalogSets, fallback = null) {
   const catalog = catalogByCode(catalogSets);
@@ -360,14 +403,19 @@ export function familySetCounts(memberCodes, catalogSets, fallback = null) {
   return { ownedCount: owned, catalogCount: catalogTotal };
 }
 
-export function favoriteSetDayRows(sets, cards, { catalogSets = [], includeHiddenSubsets = false } = {}) {
+export function sortRowsByAbsDelta(rows) {
+  return (rows || []).slice().sort((left, right) => (
+    Math.abs(Number(right?.delta) || 0) - Math.abs(Number(left?.delta) || 0)
+  ));
+}
+
+export function favoriteSetDayRows(sets, cards) {
   return (sets || []).map((set) => {
     const setCode = String(set?.setCode || "").trim().toUpperCase();
-    const memberCodes = catalogVisibleFamilyCodes(set, catalogSets, { includeHiddenSubsets });
-    const members = new Set(memberCodes);
+    const memberCodes = setCode ? [setCode] : [];
     const matched = (cards || []).filter((card) => (
       isCardMoverRow(card)
-      && members.has(String(card.setCode || "").trim().toUpperCase())
+      && String(card.setCode || "").trim().toUpperCase() === setCode
     ));
     const change = signedDayChange(matched);
     let upCount = 0;

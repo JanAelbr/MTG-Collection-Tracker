@@ -599,13 +599,6 @@ onActivated(async () => {
           <div class="deck-cards-sticky">
             <div class="deck-cards-sticky-head">
               <div class="deck-rename-wrap deck-cards-sticky-title-wrap">
-                <button
-                  type="button"
-                  class="deck-detail-back"
-                  @click="goToDecksBrowser"
-                >
-                  ← All decks
-                </button>
                 <div v-if="stickyRenaming" class="deck-rename-title-row">
                   <input
                     ref="stickyRenameInputRef"
@@ -642,6 +635,12 @@ onActivated(async () => {
                 <p v-if="stickyRenameError" class="deck-rename-error">{{ stickyRenameError }}</p>
               </div>
               <div class="deck-cards-sticky-actions">
+              <CollectionGalleryScaleControl
+                v-if="showCardScaleControl"
+                :model-value="activeDeckCardScale"
+                :options="pricingSettings?.collectionCardScaleOptions ?? DECK_CARD_SCALE_OPTIONS"
+                @update:model-value="setDeckCardScale"
+              />
                 <div class="button-group deck-cards-view-group">
                 <button
                   type="button"
@@ -683,12 +682,6 @@ onActivated(async () => {
               >
                 Quick import
               </button>
-              <CollectionGalleryScaleControl
-                v-if="showCardScaleControl"
-                :model-value="activeDeckCardScale"
-                :options="pricingSettings?.collectionCardScaleOptions ?? DECK_CARD_SCALE_OPTIONS"
-                @update:model-value="setDeckCardScale"
-              />
               </div>
             </div>
 
@@ -772,10 +765,7 @@ onActivated(async () => {
                 </div>
               </div>
 
-              <div
-                v-if="!isTableBrowser"
-                class="deck-cards-filter-group-compact"
-              >
+              <div class="deck-cards-filter-group-compact">
                 <span class="deck-cards-filter-label">Sort</span>
                 <div class="button-group deck-cards-filter-group">
                   <button

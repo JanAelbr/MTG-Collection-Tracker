@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { fetchPricingSettings, usePricingSettings } from "../composables/pricingSettings";
 import { formatEuro } from "../utils/format";
 import {
@@ -19,6 +19,11 @@ const props = defineProps({
 });
 
 const { settings: pricingSettings } = usePricingSettings();
+
+const triggerRef = ref(null);
+const tooltipRef = ref(null);
+const tooltipOpen = ref(false);
+const tooltipStyle = ref({ left: "0px", top: "0px" });
 
 const priceStrategies = computed(
   () => pricingSettings.value?.priceStrategies || [],
@@ -75,41 +80,103 @@ const strategyRows = computed(() => {
   });
 });
 
+function hideTooltip() {
+  tooltipOpen.value = false;
+}
+
+function positionTooltip() {
+  const trigger = triggerRef.value;
+  const tooltip = tooltipRef.value;
+  if (!trigger || !tooltip) {
+    return;
+  }
+
+  const triggerRect = trigger.getBoundingClientRect();
+  const tooltipRect = tooltip.getBoundingClientRect();
+  const padding = 8;
+  const gap = 6;
+  let left = triggerRect.left;
+  let top = triggerRect.top - tooltipRect.height - gap;
+
+  if (top < padding) {
+    top = triggerRect.bottom + gap;
+  }
+  if (left + tooltipRect.width + padding > window.innerWidth) {
+    left = window.innerWidth - tooltipRect.width - padding;
+  }
+
+  left = Math.max(padding, left);
+  top = Math.max(
+    padding,
+    Math.min(top, window.innerHeight - tooltipRect.height - padding),
+  );
+
+  tooltipStyle.value = {
+    left: `${Math.round(left)}px`,
+    top: `${Math.round(top)}px`,
+  };
+}
+
+async function openTooltip() {
+  if (!showTooltip.value) {
+    return;
+  }
+  tooltipOpen.value = true;
+  await nextTick();
+  positionTooltip();
+}
+
 onMounted(() => {
   fetchPricingSettings();
+  window.addEventListener("scroll", hideTooltip, true);
+  window.addEventListener("resize", hideTooltip);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("scroll", hideTooltip, true);
+  window.removeEventListener("resize", hideTooltip);
 });
 </script>
 
 <template>
   <component
     :is="tag"
+    ref="triggerRef"
     class="price-strategy-value"
     :class="{ 'has-strategy-tooltip': showTooltip }"
     tabindex="0"
+    @mouseenter="openTooltip"
+    @mouseleave="hideTooltip"
+    @focus="openTooltip"
+    @blur="hideTooltip"
   >
     <span class="price-strategy-value-main">{{ displayLabel }}</span>
-    <span
-      v-if="showTooltip"
-      class="price-strategy-tooltip"
-      role="tooltip"
-    >
+    <Teleport to="body">
       <span
-        v-for="row in strategyRows"
-        :key="row.id"
-        class="price-strategy-tooltip-row"
-        :class="{ 'is-active-strategy': row.isActive }"
-        :title="row.description"
+        v-if="showTooltip && tooltipOpen"
+        ref="tooltipRef"
+        class="price-strategy-tooltip"
+        :style="tooltipStyle"
+        role="tooltip"
       >
-        <span class="price-strategy-tooltip-label">{{ row.label }}</span>
-        <span class="price-strategy-tooltip-price">{{ formatEuro(row.value) }}</span>
+        <span
+          v-for="row in strategyRows"
+          :key="row.id"
+          class="price-strategy-tooltip-row"
+          :class="{ 'is-active-strategy': row.isActive }"
+          :title="row.description"
+        >
+          <span class="price-strategy-tooltip-label">{{ row.label }}</span>
+          <span class="price-strategy-tooltip-price">{{ formatEuro(row.value) }}</span>
+        </span>
+        <span
+          v-if="purchaseValue != null"
+          class="price-strategy-tooltip-row price-strategy-tooltip-purchase"
+        >
+          <span class="price-strategy-tooltip-label">Bought for</span>
+          <span class="price-strategy-tooltip-price">{{ formatEuro(purchaseValue) }}</span>
+        </span>
       </span>
-      <span
-        v-if="purchaseValue != null"
-        class="price-strategy-tooltip-row price-strategy-tooltip-purchase"
-      >
-        <span class="price-strategy-tooltip-label">Bought for</span>
-        <span class="price-strategy-tooltip-price">{{ formatEuro(purchaseValue) }}</span>
-      </span>
-    </span>
+    </Teleport>
   </component>
 </template>

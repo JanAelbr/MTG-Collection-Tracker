@@ -1003,14 +1003,14 @@ body {
 }
 
 /* Lock deck detail + decks browser to the viewport; content scrolls inside. */
-.app-shell:has(.decks-page.is-table-browser),
+.app-shell:has(.decks-page.is-deck-detail),
 .app-shell:has(.decks-browser-page) {
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
 }
 
-.app-shell:has(.decks-page.is-table-browser) .app-main,
+.app-shell:has(.decks-page.is-deck-detail) .app-main,
 .app-shell:has(.decks-browser-page) .app-main {
   flex: 1 1 auto;
   min-height: 0;
@@ -1020,7 +1020,7 @@ body {
   padding-bottom: 12px;
 }
 
-.app-shell:has(.decks-page.is-table-browser) .decks-page.is-table-browser,
+.app-shell:has(.decks-page.is-deck-detail) .decks-page.is-deck-detail,
 .app-shell:has(.decks-browser-page) .decks-browser-page {
   flex: 1 1 auto;
   height: auto;
@@ -4592,10 +4592,8 @@ button.price-sync-movers-item.is-down.is-open {
 }
 
 .price-strategy-tooltip {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 6px);
-  z-index: 40;
+  position: fixed;
+  z-index: 2100;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4610,16 +4608,7 @@ button.price-sync-movers-item.is-down.is-open {
   font-weight: 500;
   line-height: 1.35;
   white-space: nowrap;
-  opacity: 0;
-  visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.12s ease, visibility 0.12s ease;
-}
-
-.price-strategy-value.has-strategy-tooltip:hover .price-strategy-tooltip,
-.price-strategy-value.has-strategy-tooltip:focus-within .price-strategy-tooltip {
-  opacity: 1;
-  visibility: visible;
 }
 
 .price-strategy-tooltip-row {
@@ -5890,7 +5879,9 @@ button.price-sync-movers-item.is-down.is-open {
   display: block;
   max-width: 244px;
   height: auto;
-  border-radius: 6px;
+  border-radius: 6.5% / 4.6%;
+  background: #000;
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -6582,7 +6573,9 @@ button.price-sync-movers-item.is-down.is-open {
   display: block;
   max-width: 100%;
   height: auto;
+  border-radius: 6.5% / 4.6%;
   background: #000;
+  overflow: hidden;
 }
 
 .card-interactive.is-interactive.is-unowned .card-interactive-image,
@@ -8599,8 +8592,9 @@ button.card-variant {
   max-height: calc(100vh - 48px);
   width: auto;
   height: auto;
-  border-radius: 12px;
+  border-radius: 6.5% / 4.6%;
   background: #000;
+  overflow: hidden;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
 }
 
@@ -9002,8 +8996,6 @@ button.card-variant {
   }
 
   .price-strategy-tooltip {
-    left: auto;
-    right: 0;
     max-width: min(92vw, 220px);
     white-space: normal;
   }

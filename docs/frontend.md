@@ -102,7 +102,7 @@ API calls send `X-Profile-Id`. The client cache key includes the profile id, and
 
 Favourite ★ toggles on cards and sets appear on hover. Star art styles in the filter list. Right-click a set in the catalog set browser to favourite it.
 
-Home **Risers** and **Fallers** show the same owned-single popularity flame as favourite cards. Each favourite set row shows the euro amounts that rose and fell, plus the net.
+Home **Risers** and **Fallers** show the same owned-single popularity flame as favourite cards. Favourite sets are listed as separate rows for each catalog-visible family member that is owned or starred, so a starred family root also shows its commander or eternal sibling. Rows are ordered by the absolute euro net, largest first. Each row shows that set’s owned count, the euro amounts for cards that rose and fell with the card counts in parentheses, and the net.
 
 A set or deck price-change page (`/changes`) lists owned risers and fallers from the last sync in separate columns. On a set page, **Cards** is the default; **Art styles** groups those same moves. A mixed art style can appear in both columns, and opening it only shows cards that moved in that column’s direction, ranked by absolute euro change.
 
@@ -126,7 +126,7 @@ Set symbols use [mtg-vectors](https://github.com/Investigamer/mtg-vectors) with 
 
 ## Decks
 
-**Collection → Decks** (`/collection/decks`; `/decks` redirects here). The deck browser sits above the selected deck. Use the subnav **Search decks** field to filter by deck name or commander name. **New deck** opens commander selection (also available at `/decks/build`).
+**Collection → Decks** (`/collection/decks`; `/decks` redirects here). The deck browser sits above the selected deck. Use the subnav **Search decks** field to filter by deck name or commander name. **New deck** opens commander selection (also available at `/decks/build`). Table view uses the same compact manager-table styling as Catalog, with one line per card. The deck header, including Search, Color, Ownership, and Sort, matches Images and Stacks. The header stays fixed; the cards, stacks, overview, or table panel underneath scrolls. On Images and Stacks, the image-size percentage sits to the left of the view toggle. Image captions keep the set icon and card name on one line, with long names ellipsized. Card images use a black background so the rounded corners stay black. Hovering a card price shows the strategy breakdown in a tooltip that stays fully visible, including on Overview Top value cards.
 
 ---
 

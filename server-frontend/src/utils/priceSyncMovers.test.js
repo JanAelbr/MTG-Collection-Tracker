@@ -16,6 +16,8 @@ import {
   familySetCounts,
   favoriteSetDayRows,
   favoriteSetsDayTotal,
+  splitFavoriteSets,
+  sortRowsByAbsDelta,
   favoriteCardDayRows,
   moverRowToTileCard,
   priceChangeStrength,
@@ -299,35 +301,83 @@ describe("favoriteSetDayRows", () => {
     expect(rows[0].memberCodes).toEqual(["LTR"]);
   });
 
-  it("rolls up catalog-visible family sets and skips hidden subsets", () => {
-    const catalogSets = [
-      { setCode: "LTR", setType: "draft_innovation", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"] },
-      { setCode: "LTC", setType: "commander", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"] },
-      { setCode: "TLTR", setType: "token", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"] },
-    ];
-    const cards = [
-      { setCode: "LTR", collectorNumber: "1", previous: 10, current: 16, delta: 6 },
-      { setCode: "LTC", collectorNumber: "2", previous: 8, current: 5, delta: -3 },
-      { setCode: "TLTR", collectorNumber: "9", previous: 4, current: 20, delta: 16 },
-      { setCode: "PLTR", collectorNumber: "4", previous: 2, current: 7, delta: 5 },
-      { setCode: "MOM", collectorNumber: "3", previous: 4, current: 9, delta: 5 },
-    ];
+  it("counts only that set and leaves family siblings out", () => {
     const rows = favoriteSetDayRows(
-      [{ setCode: "LTR", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"] }],
-      cards,
-      { catalogSets },
+      [{ setCode: "LTR" }],
+      [
+        { setCode: "LTR", collectorNumber: "1", previous: 10, current: 16, delta: 6 },
+        { setCode: "LTC", collectorNumber: "2", previous: 8, current: 5, delta: -3 },
+      ],
     );
-    expect(rows[0].memberCodes).toEqual(["LTR", "LTC"]);
+    expect(rows[0].memberCodes).toEqual(["LTR"]);
     expect(rows[0].up).toBe(6);
-    expect(rows[0].down).toBe(-3);
+    expect(rows[0].down).toBe(0);
+  });
+});
 
-    const withSubsets = favoriteSetDayRows(
+describe("splitFavoriteSets", () => {
+  const catalogSets = [
+    { setCode: "LTR", label: "The Lord of the Rings (LTR)", setType: "draft_innovation", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"], ownedCount: 831, catalogCount: 834 },
+    { setCode: "LTC", label: "Tales of Middle-earth Commander (LTC)", setType: "commander", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"], ownedCount: 558, catalogCount: 558 },
+    { setCode: "TLTR", label: "Tales of Middle-earth Tokens (TLTR)", setType: "token", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"], ownedCount: 25, catalogCount: 25 },
+    { setCode: "FDC", label: "Foundations Commander (FDC)", setType: "commander", familyRoot: "FDN", familyMembers: ["FDN", "FDC"], ownedCount: 0, catalogCount: 319 },
+    { setCode: "FDN", label: "Foundations (FDN)", setType: "core", familyRoot: "FDN", familyMembers: ["FDN", "FDC"], ownedCount: 195, catalogCount: 771 },
+    { setCode: "HOB", label: "The Hobbit (HOB)", setType: "expansion", familyRoot: "HOB", familyMembers: ["HOB", "THOB", "HOC"], ownedCount: 282, catalogCount: 321 },
+    { setCode: "HOC", label: "The Hobbit Eternal (HOC)", setType: "eternal", familyRoot: "HOB", familyMembers: ["HOB", "THOB", "HOC"], ownedCount: 34, catalogCount: 158 },
+    { setCode: "THOB", label: "The Hobbit Tokens (THOB)", setType: "token", familyRoot: "HOB", familyMembers: ["HOB", "THOB", "HOC"], ownedCount: 0, catalogCount: 15 },
+  ];
+
+  it("splits a favourited family into visible member sets", () => {
+    const rows = splitFavoriteSets(
       [{ setCode: "LTR", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"] }],
-      cards,
-      { catalogSets, includeHiddenSubsets: true },
+      catalogSets,
     );
-    expect(withSubsets[0].memberCodes).toEqual(["LTR", "LTC", "TLTR"]);
-    expect(withSubsets[0].up).toBe(22);
+    expect(rows.map((row) => row.setCode)).toEqual(["LTR", "LTC"]);
+    expect(rows[0].ownedCount).toBe(831);
+    expect(rows[1].ownedCount).toBe(558);
+  });
+
+  it("keeps Hobbit and Hobbit Eternal as separate rows even when both are favourites", () => {
+    const rows = splitFavoriteSets(
+      [
+        { setCode: "HOB", familyRoot: "HOB", familyMembers: ["HOB", "THOB", "HOC"] },
+        { setCode: "HOC", familyRoot: "HOB", familyMembers: ["HOB", "THOB", "HOC"] },
+      ],
+      catalogSets,
+    );
+    expect(rows.map((row) => row.setCode)).toEqual(["HOB", "HOC"]);
+    expect(rows[0].catalogCount).toBe(321);
+    expect(rows[1].catalogCount).toBe(158);
+  });
+
+  it("skips unowned family siblings that were not favourited", () => {
+    const rows = splitFavoriteSets(
+      [{ setCode: "FDN", familyRoot: "FDN", familyMembers: ["FDN", "FDC"] }],
+      catalogSets,
+    );
+    expect(rows.map((row) => row.setCode)).toEqual(["FDN"]);
+  });
+
+  it("includes hidden subsets when that setting is on", () => {
+    const rows = splitFavoriteSets(
+      [{ setCode: "LTR", familyRoot: "LTR", familyMembers: ["LTR", "LTC", "TLTR", "PLTR"] }],
+      catalogSets,
+      { includeHiddenSubsets: true },
+    );
+    expect(rows.map((row) => row.setCode)).toEqual(["LTR", "LTC", "TLTR"]);
+  });
+});
+
+describe("sortRowsByAbsDelta", () => {
+  it("orders rows by absolute gain or loss, largest first", () => {
+    const rows = sortRowsByAbsDelta([
+      { setCode: "LTR", delta: 2.82 },
+      { setCode: "IKO", delta: -1.64 },
+      { setCode: "LTC", delta: 5.95 },
+      { setCode: "NEC", delta: -0.04 },
+      { setCode: "MH2", delta: 0 },
+    ]);
+    expect(rows.map((row) => row.setCode)).toEqual(["LTC", "LTR", "IKO", "NEC", "MH2"]);
   });
 });
 
