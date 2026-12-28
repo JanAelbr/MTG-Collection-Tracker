@@ -9,8 +9,9 @@ from lib.db import is_attached_table, table_exists
 from util.card_finishes import FINISH_ETCHED, FINISH_FOIL, card_price_key
 from util.cardmarket_urls import cardmarket_url_for_finish
 
-MAX_SALE_SNAPSHOT_SYNCS = 30
+MAX_SALE_SNAPSHOT_SYNCS = 50
 SALE_PRICE_EPSILON = 0.005
+SNAPSHOT_METRIC_KEYS = ("avg", "avg1", "avg7", "avg30", "trend", "low")
 _TIER_RANK = {"none": 0, "quiet": 1, "occasional": 2, "active": 3, "hot": 4}
 
 CARD_SALE_SNAPSHOTS_TABLE_SQL = """
@@ -30,6 +31,10 @@ CREATE TABLE IF NOT EXISTS card_sale_snapshots (
 
 CREATE INDEX IF NOT EXISTS idx_card_sale_snapshots_synced
     ON card_sale_snapshots(synced_at);
+
+CREATE TABLE IF NOT EXISTS card_sale_snapshot_syncs (
+    synced_at TEXT PRIMARY KEY
+);
 """
 
 _POPULARITY_CACHE: dict[str, dict[str, dict]] = {}
@@ -45,6 +50,7 @@ def ensure_card_sale_snapshots_table(conn: sqlite3.Connection) -> None:
     }
     if "avg" not in columns:
         conn.execute("ALTER TABLE card_sale_snapshots ADD COLUMN avg REAL")
+    _backfill_sale_snapshot_syncs(conn)
 
 
 def backfill_missing_snapshot_avg(
@@ -186,6 +192,126 @@ def sale_averages_changed(previous: dict, current: dict) -> bool:
     )
 
 
+def snapshot_metrics_unchanged(previous: dict, current: dict) -> bool:
+    return not any(
+        _prices_changed(previous.get(key), current.get(key))
+        for key in SNAPSHOT_METRIC_KEYS
+    )
+
+
+def _backfill_sale_snapshot_syncs(conn: sqlite3.Connection) -> None:
+    if is_attached_table(conn, "card_sale_snapshots"):
+        return
+    if not table_exists(conn, "card_sale_snapshots"):
+        return
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS card_sale_snapshot_syncs (
+            synced_at TEXT PRIMARY KEY
+        )
+        """
+    )
+    existing = conn.execute(
+        "SELECT 1 FROM card_sale_snapshot_syncs LIMIT 1"
+    ).fetchone()
+    if existing:
+        return
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO card_sale_snapshot_syncs (synced_at)
+        SELECT DISTINCT synced_at FROM card_sale_snapshots
+        """
+    )
+
+
+def compact_unchanged_sale_snapshots(conn: sqlite3.Connection) -> int:
+    """Drop stored rows that repeat the previous prices for the same finish."""
+    if is_attached_table(conn, "card_sale_snapshots"):
+        return 0
+    if not table_exists(conn, "card_sale_snapshots"):
+        return 0
+    delete_ids: list[int] = []
+    last_key = None
+    last_metrics = None
+    for row in conn.execute(
+        """
+        SELECT rowid, set_code, collector_number, finish,
+               avg, avg1, avg7, avg30, trend, low, synced_at
+        FROM card_sale_snapshots
+        ORDER BY set_code, collector_number, finish, synced_at
+        """
+    ):
+        key = (
+            str(_row_get(row, "set_code", 1)).upper(),
+            str(_row_get(row, "collector_number", 2)),
+            int(_row_get(row, "finish", 3) or 0),
+        )
+        metrics = {
+            "avg": _row_get(row, "avg", 4),
+            "avg1": _row_get(row, "avg1", 5),
+            "avg7": _row_get(row, "avg7", 6),
+            "avg30": _row_get(row, "avg30", 7),
+            "trend": _row_get(row, "trend", 8),
+            "low": _row_get(row, "low", 9),
+        }
+        if last_key == key and last_metrics is not None and snapshot_metrics_unchanged(last_metrics, metrics):
+            delete_ids.append(int(_row_get(row, "rowid", 0)))
+            continue
+        last_key = key
+        last_metrics = metrics
+    if not delete_ids:
+        return 0
+    deleted = 0
+    for index in range(0, len(delete_ids), 400):
+        chunk = delete_ids[index:index + 400]
+        placeholders = ", ".join("?" for _ in chunk)
+        cursor = conn.execute(
+            f"DELETE FROM card_sale_snapshots WHERE rowid IN ({placeholders})",
+            chunk,
+        )
+        deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
+    if deleted:
+        invalidate_popularity_cache()
+    return deleted
+
+
+def _sale_snapshot_syncs(conn: sqlite3.Connection) -> list[str]:
+    if table_exists(conn, "card_sale_snapshot_syncs"):
+        rows = conn.execute(
+            "SELECT synced_at FROM card_sale_snapshot_syncs ORDER BY synced_at ASC"
+        ).fetchall()
+        if rows:
+            return [str(_row_get(row, "synced_at", 0)) for row in rows]
+    if not table_exists(conn, "card_sale_snapshots"):
+        return []
+    return [
+        str(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT synced_at FROM card_sale_snapshots ORDER BY synced_at ASC"
+        ).fetchall()
+    ]
+
+
+def expand_sale_snapshots(snapshots: list[dict], syncs: list[str]) -> list[dict]:
+    """Fill syncs with the last known prices so unchanged rows need not be stored."""
+    ordered = sorted(snapshots, key=lambda item: item.get("syncedAt") or "")
+    if not syncs:
+        return ordered
+    expanded: list[dict] = []
+    index = 0
+    last = None
+    for stamp in syncs:
+        while index < len(ordered) and (ordered[index].get("syncedAt") or "") <= stamp:
+            last = ordered[index]
+            index += 1
+        if last is None:
+            continue
+        point = dict(last)
+        point["syncedAt"] = stamp
+        expanded.append(point)
+    return expanded
+
+
 def sale_inferred(previous: dict, current: dict) -> bool:
     has_sale_avg = any(
         _positive_price(current.get(key)) is not None
@@ -292,7 +418,7 @@ def snapshot_owned_sale_averages(
     synced_at: str | None = None,
     guide: dict | None = None,
 ) -> int:
-    """Store current Cardmarket sale averages for owned finishes and keep 30 syncs."""
+    """Store changed Cardmarket sale averages for owned finishes and keep 50 syncs."""
     ensure_card_sale_snapshots_table(conn)
     if is_attached_table(conn, "card_sale_snapshots"):
         return 0
@@ -304,9 +430,16 @@ def snapshot_owned_sale_averages(
         except Exception:
             return 0
     stamp = synced_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    conn.execute(
+        "INSERT OR IGNORE INTO card_sale_snapshot_syncs (synced_at) VALUES (?)",
+        (stamp,),
+    )
+    previous_by_finish = _latest_sale_snapshots(conn)
     rows = []
     for row in _owned_finish_rows(conn):
         finish = int(_row_get(row, "finish", 2) or 0)
+        set_code = str(_row_get(row, "set_code", 0)).upper()
+        collector_number = str(_row_get(row, "collector_number", 1))
         card = {
             "cardmarket_url": _row_get(row, "cardmarket_url", 3),
             "cardmarket_url_foil": _row_get(row, "cardmarket_url_foil", 4),
@@ -315,9 +448,12 @@ def snapshot_owned_sale_averages(
             "has_etched": _row_get(row, "has_etched", 7),
         }
         metrics = _guide_metrics_for_finish(card, finish, guide)
+        previous = previous_by_finish.get((set_code, collector_number, finish))
+        if previous is not None and snapshot_metrics_unchanged(previous, metrics):
+            continue
         rows.append((
-            str(_row_get(row, "set_code", 0)).upper(),
-            str(_row_get(row, "collector_number", 1)),
+            set_code,
+            collector_number,
             finish,
             metrics["avg"],
             metrics["avg1"],
@@ -342,6 +478,44 @@ def snapshot_owned_sale_averages(
     return len(rows)
 
 
+def _latest_sale_snapshots(conn: sqlite3.Connection) -> dict[tuple[str, str, int], dict]:
+    latest: dict[tuple[str, str, int], dict] = {}
+    if not table_exists(conn, "card_sale_snapshots"):
+        return latest
+    for row in conn.execute(
+        """
+        SELECT snapshots.set_code, snapshots.collector_number, snapshots.finish,
+               snapshots.avg, snapshots.avg1, snapshots.avg7, snapshots.avg30,
+               snapshots.trend, snapshots.low, snapshots.synced_at
+        FROM card_sale_snapshots snapshots
+        JOIN (
+            SELECT set_code, collector_number, finish, MAX(synced_at) AS synced_at
+            FROM card_sale_snapshots
+            GROUP BY set_code, collector_number, finish
+        ) newest
+          ON newest.set_code = snapshots.set_code
+         AND newest.collector_number = snapshots.collector_number
+         AND newest.finish = snapshots.finish
+         AND newest.synced_at = snapshots.synced_at
+        """
+    ):
+        key = (
+            str(_row_get(row, "set_code", 0)).upper(),
+            str(_row_get(row, "collector_number", 1)),
+            int(_row_get(row, "finish", 2) or 0),
+        )
+        latest[key] = {
+            "avg": _row_get(row, "avg", 3),
+            "avg1": _row_get(row, "avg1", 4),
+            "avg7": _row_get(row, "avg7", 5),
+            "avg30": _row_get(row, "avg30", 6),
+            "trend": _row_get(row, "trend", 7),
+            "low": _row_get(row, "low", 8),
+            "syncedAt": _row_get(row, "synced_at", 9),
+        }
+    return latest
+
+
 def prune_sale_snapshots(
     conn: sqlite3.Connection,
     *,
@@ -351,21 +525,34 @@ def prune_sale_snapshots(
         return 0
     if is_attached_table(conn, "card_sale_snapshots"):
         return 0
-    syncs = [
-        row[0]
-        for row in conn.execute(
-            "SELECT DISTINCT synced_at FROM card_sale_snapshots ORDER BY synced_at DESC"
-        ).fetchall()
-    ]
+    syncs = list(reversed(_sale_snapshot_syncs(conn)))
     deleted = 0
     if len(syncs) > max_syncs:
         keep = syncs[:max_syncs]
+        oldest_kept = keep[-1]
         placeholders = ", ".join("?" for _ in keep)
+        if table_exists(conn, "card_sale_snapshot_syncs"):
+            cursor = conn.execute(
+                f"DELETE FROM card_sale_snapshot_syncs WHERE synced_at NOT IN ({placeholders})",
+                keep,
+            )
+            deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
         cursor = conn.execute(
-            f"DELETE FROM card_sale_snapshots WHERE synced_at NOT IN ({placeholders})",
-            keep,
+            f"""
+            DELETE FROM card_sale_snapshots
+            WHERE synced_at NOT IN ({placeholders})
+              AND synced_at != (
+                SELECT MAX(previous.synced_at)
+                FROM card_sale_snapshots previous
+                WHERE previous.set_code = card_sale_snapshots.set_code
+                  AND previous.collector_number = card_sale_snapshots.collector_number
+                  AND previous.finish = card_sale_snapshots.finish
+                  AND previous.synced_at < ?
+              )
+            """,
+            [*keep, oldest_kept],
         )
-        deleted += cursor.rowcount
+        deleted += cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
     owned_sql = _owned_finish_sql(conn)
     if owned_sql:
         cursor = conn.execute(
@@ -473,7 +660,15 @@ def _cache_token(conn: sqlite3.Connection) -> str:
     ).fetchone()
     count = row[0] if not isinstance(row, sqlite3.Row) else row[0]
     latest = row[1] if not isinstance(row, sqlite3.Row) else row[1]
-    return f"{count or 0}:{latest or ''}"
+    sync_count = 0
+    sync_latest = ""
+    if table_exists(conn, "card_sale_snapshot_syncs"):
+        sync_row = conn.execute(
+            "SELECT COUNT(*), MAX(synced_at) FROM card_sale_snapshot_syncs"
+        ).fetchone()
+        sync_count = sync_row[0] if not isinstance(sync_row, sqlite3.Row) else sync_row[0]
+        sync_latest = sync_row[1] if not isinstance(sync_row, sqlite3.Row) else sync_row[1]
+    return f"{count or 0}:{latest or ''}:{sync_count or 0}:{sync_latest or ''}"
 
 
 def load_popularity_map(conn: sqlite3.Connection) -> dict[str, dict]:
@@ -488,6 +683,7 @@ def load_popularity_map(conn: sqlite3.Connection) -> dict[str, dict]:
         _POPULARITY_CACHE[token] = result
         return result
     grouped: dict[str, list[dict]] = {}
+    syncs = _sale_snapshot_syncs(conn)
     for row in conn.execute(
         """
         SELECT set_code, collector_number, finish, avg, avg1, avg7, avg30, trend, low, synced_at
@@ -510,7 +706,7 @@ def load_popularity_map(conn: sqlite3.Connection) -> dict[str, dict]:
             "syncedAt": _row_get(row, "synced_at", 9),
         })
     for key, snapshots in grouped.items():
-        result[key] = popularity_from_snapshots(snapshots)
+        result[key] = popularity_from_snapshots(expand_sale_snapshots(snapshots, syncs))
     _POPULARITY_CACHE.clear()
     _POPULARITY_CACHE[token] = result
     return result
@@ -582,7 +778,10 @@ def popularity_for_finish(
             (str(set_code).upper(), str(collector_number), int(finish)),
         ).fetchall()
         return popularity_from_snapshots(
-            [_snapshot_dict(row) for row in rows],
+            expand_sale_snapshots(
+                [_snapshot_dict(row) for row in rows],
+                _sale_snapshot_syncs(conn),
+            ),
             include_changes=True,
         )
     return load_popularity_map(conn).get(

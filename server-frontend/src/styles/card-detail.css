@@ -81,6 +81,7 @@
   height: auto;
   border-radius: 8px;
   border: 1px solid #e8eaed;
+  background: #000;
 }
 
 .card-detail-image-empty {
@@ -112,6 +113,20 @@
   gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.card-detail-title-row .card-popularity-badge {
+  height: 22px;
+}
+
+.card-detail-title-row .card-popularity-badge-icon {
+  width: 18px;
+  height: 18px;
+  margin-left: -5px;
+}
+
+.card-detail-title-row .card-popularity-badge-icon:first-child {
+  margin-left: 0;
 }
 
 .card-detail-favorite {
@@ -997,24 +1012,40 @@
   margin: 0;
 }
 
+.card-popularity-chart-plot {
+  position: relative;
+  border: 1px solid #c5d0d6;
+  border-radius: 8px;
+  background: transparent;
+}
+
 .card-popularity-chart-svg {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.card-popularity-chart-axis {
-  stroke: #d8dde3;
+.card-popularity-chart-grid {
+  stroke: #b0bec5;
   stroke-width: 1;
 }
 
 .card-popularity-chart-line {
+  fill: none;
   stroke: #1b5e20;
-  stroke-width: 2;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.card-popularity-chart-hit {
+  fill: transparent;
+  cursor: pointer;
 }
 
 .card-popularity-chart-point {
   fill: #1b5e20;
+  pointer-events: none;
 }
 
 .card-popularity-chart-point.is-sale {
@@ -1022,8 +1053,31 @@
 }
 
 .card-popularity-chart-label {
-  fill: #78909c;
-  font-size: 10px;
+  fill: #37474f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.card-popularity-chart-tooltip {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  max-width: min(240px, calc(100vw - 24px));
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #1f2933;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+
+.card-popularity-chart-tooltip strong {
+  font-weight: 600;
 }
 
 .card-detail-popularity-table {

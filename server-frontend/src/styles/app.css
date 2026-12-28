@@ -6582,6 +6582,7 @@ button.price-sync-movers-item.is-down.is-open {
   display: block;
   max-width: 100%;
   height: auto;
+  background: #000;
 }
 
 .card-interactive.is-interactive.is-unowned .card-interactive-image,
@@ -8337,6 +8338,7 @@ button.card-variant {
   object-fit: cover;
   object-position: center top;
   border-radius: 0;
+  background: #000;
 }
 
 .card-variant-image-empty {
@@ -8598,6 +8600,7 @@ button.card-variant {
   width: auto;
   height: auto;
   border-radius: 12px;
+  background: #000;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
 }
 

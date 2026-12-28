@@ -8,7 +8,11 @@ runpy.run_path(str(Path(__file__).resolve().with_name("_paths.py")))
 
 from util.card_popularity import (  # noqa: E402
     backfill_missing_snapshot_avg,
+    compact_unchanged_sale_snapshots,
     ensure_card_sale_snapshots_table,
+    expand_sale_snapshots,
+    load_popularity_map,
+    popularity_for_finish,
     popularity_for_print,
     popularity_from_snapshots,
     prune_sale_snapshots,
@@ -102,25 +106,37 @@ class CardPopularityTests(unittest.TestCase):
         syncs = [
             row[0]
             for row in self.conn.execute(
-                "SELECT DISTINCT synced_at FROM card_sale_snapshots ORDER BY synced_at"
+                "SELECT synced_at FROM card_sale_snapshot_syncs ORDER BY synced_at"
             )
         ]
+        stored = self.conn.execute("SELECT COUNT(*) FROM card_sale_snapshots").fetchone()[0]
+        payload = popularity_for_finish(
+            self.conn, "LTR", "1", 0, owned=True, include_changes=True,
+        )
         self.assertEqual(syncs, ["2026-12-24T08:00:00Z", "2026-12-24T08:24:00Z"])
+        self.assertEqual(stored, 1)
+        self.assertEqual(payload["comparedSyncs"], 1)
+        self.assertEqual(
+            [point["syncedAt"] for point in payload["history"]],
+            ["2026-12-24T08:00:00Z", "2026-12-24T08:24:00Z"],
+        )
+        self.assertEqual(payload["history"][1]["trend"], 2.0)
 
     def test_backfill_avg_when_other_metrics_match_latest(self):
         guide = {10: {"avg": 2.4, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}
         snapshot_owned_sale_averages(self.conn, synced_at="2026-12-23T08:00:00Z", guide=guide)
-        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-24T08:00:00Z", guide=guide)
+        changed = {10: {"avg": 2.6, "avg1": 2.2, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}
+        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-24T08:00:00Z", guide=changed)
         self.conn.execute("UPDATE card_sale_snapshots SET avg = NULL")
-        updated = backfill_missing_snapshot_avg(self.conn, guide=guide)
+        updated = backfill_missing_snapshot_avg(self.conn, guide=changed)
         avgs = [
             row[0]
             for row in self.conn.execute(
                 "SELECT avg FROM card_sale_snapshots ORDER BY synced_at"
             )
         ]
-        self.assertEqual(updated, 2)
-        self.assertEqual(avgs, [2.4, 2.4])
+        self.assertEqual(updated, 1)
+        self.assertEqual(avgs, [None, 2.6])
 
     def test_detail_payload_includes_full_history(self):
         payload = popularity_from_snapshots(
@@ -143,15 +159,110 @@ class CardPopularityTests(unittest.TestCase):
         self.assertEqual(payload["tier"], "none")
         self.assertEqual(payload["comparedSyncs"], 0)
 
-    def test_snapshot_keeps_owned_only_and_last_30_syncs(self):
+    def test_unchanged_sync_does_not_store_another_price_row(self):
+        guide = {10: {"avg": 2.0, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}
+        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-24T08:00:00Z", guide=guide)
+        written = snapshot_owned_sale_averages(
+            self.conn, synced_at="2026-12-25T08:00:00Z", guide=guide,
+        )
+        stored = [
+            row[0]
+            for row in self.conn.execute(
+                "SELECT synced_at FROM card_sale_snapshots ORDER BY synced_at"
+            )
+        ]
+        self.assertEqual(written, 0)
+        self.assertEqual(stored, ["2026-12-24T08:00:00Z"])
+
+    def test_changed_sync_stores_a_new_price_row(self):
+        first = {10: {"avg": 2.0, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}
+        second = {10: {"avg": 2.4, "avg1": 2.3, "avg7": 2.1, "avg30": 2.0, "trend": 2.2, "low": 1.5}}
+        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-24T08:00:00Z", guide=first)
+        written = snapshot_owned_sale_averages(
+            self.conn, synced_at="2026-12-25T08:00:00Z", guide=second,
+        )
+        stored = [
+            row[0]
+            for row in self.conn.execute(
+                "SELECT synced_at FROM card_sale_snapshots ORDER BY synced_at"
+            )
+        ]
+        self.assertEqual(written, 1)
+        self.assertEqual(stored, ["2026-12-24T08:00:00Z", "2026-12-25T08:00:00Z"])
+
+    def test_history_fills_missing_syncs_from_last_known_price(self):
+        first = {10: {"avg": 2.0, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}
+        second = {10: {"avg": 3.0, "avg1": 3.0, "avg7": 2.5, "avg30": 2.2, "trend": 2.8, "low": 1.7}}
+        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-24T08:00:00Z", guide=first)
+        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-25T08:00:00Z", guide=first)
+        snapshot_owned_sale_averages(self.conn, synced_at="2026-12-26T08:00:00Z", guide=second)
+        payload = popularity_for_finish(
+            self.conn, "LTR", "1", 0, owned=True, include_changes=True,
+        )
+        self.assertEqual(
+            [(point["syncedAt"], point["trend"]) for point in payload["history"]],
+            [
+                ("2026-12-24T08:00:00Z", 2.0),
+                ("2026-12-25T08:00:00Z", 2.0),
+                ("2026-12-26T08:00:00Z", 2.8),
+            ],
+        )
+        mapped = load_popularity_map(self.conn)
+        self.assertEqual(mapped[card_price_key("LTR", "1", 0)]["comparedSyncs"], 2)
+
+    def test_expand_sale_snapshots_carries_last_known_price(self):
+        expanded = expand_sale_snapshots(
+            [
+                {"trend": 2.0, "syncedAt": "2026-12-24T08:00:00Z"},
+                {"trend": 2.8, "syncedAt": "2026-12-26T08:00:00Z"},
+            ],
+            [
+                "2026-12-24T08:00:00Z",
+                "2026-12-25T08:00:00Z",
+                "2026-12-26T08:00:00Z",
+            ],
+        )
+        self.assertEqual(
+            [(point["syncedAt"], point["trend"]) for point in expanded],
+            [
+                ("2026-12-24T08:00:00Z", 2.0),
+                ("2026-12-25T08:00:00Z", 2.0),
+                ("2026-12-26T08:00:00Z", 2.8),
+            ],
+        )
+
+    def test_compact_drops_repeated_unchanged_rows(self):
+        self.conn.executemany(
+            """
+            INSERT INTO card_sale_snapshots (
+                set_code, collector_number, finish, avg, avg1, avg7, avg30, trend, low, synced_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("LTR", "1", 0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.5, "2026-12-24T08:00:00Z"),
+                ("LTR", "1", 0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.5, "2026-12-25T08:00:00Z"),
+                ("LTR", "1", 0, 2.8, 2.6, 2.4, 2.2, 2.7, 1.6, "2026-12-26T08:00:00Z"),
+            ],
+        )
+        deleted = compact_unchanged_sale_snapshots(self.conn)
+        stored = [
+            row[0]
+            for row in self.conn.execute(
+                "SELECT synced_at FROM card_sale_snapshots ORDER BY synced_at"
+            )
+        ]
+        self.assertEqual(deleted, 1)
+        self.assertEqual(stored, ["2026-12-24T08:00:00Z", "2026-12-26T08:00:00Z"])
+
+    def test_snapshot_keeps_owned_only_and_last_50_syncs(self):
         guide = {
             10: {"avg": 2.0, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5},
             11: {"avg": 9.0, "avg1": 9.0, "avg7": 9.0, "avg30": 9.0, "trend": 9.0, "low": 8.0},
         }
-        for index in range(32):
+        for index in range(52):
             snapshot_owned_sale_averages(
                 self.conn,
-                synced_at=f"2026-12-{index + 1:02d}T00:00:00Z",
+                synced_at=f"2026-11-01T00:00:{index:02d}Z",
                 guide=guide,
             )
         rows = self.conn.execute(
@@ -159,15 +270,21 @@ class CardPopularityTests(unittest.TestCase):
         ).fetchall()
         self.assertTrue(rows)
         self.assertTrue(all(row["collector_number"] == "1" for row in rows))
-        syncs = {
+        syncs = [
             row[0]
             for row in self.conn.execute(
-                "SELECT DISTINCT synced_at FROM card_sale_snapshots"
+                "SELECT synced_at FROM card_sale_snapshot_syncs ORDER BY synced_at"
             )
-        }
-        self.assertEqual(len(syncs), 30)
-        self.assertNotIn("2026-12-01T00:00:00Z", syncs)
-        self.assertIn("2026-12-32T00:00:00Z", syncs)
+        ]
+        self.assertEqual(len(syncs), 50)
+        self.assertNotIn("2026-11-01T00:00:00Z", syncs)
+        self.assertNotIn("2026-11-01T00:00:01Z", syncs)
+        self.assertIn("2026-11-01T00:00:51Z", syncs)
+        payload = popularity_for_finish(
+            self.conn, "LTR", "1", 0, owned=True, include_changes=True,
+        )
+        self.assertEqual(payload["observedSyncs"], 50)
+        self.assertEqual(payload["history"][0]["trend"], 2.0)
 
     def test_prune_drops_unowned_rows(self):
         self.conn.execute(

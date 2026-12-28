@@ -9,7 +9,9 @@ from lib.run_log import format_duration, get_logger
 from util.app_tables import ensure_app_tables
 from util.card_popularity import (
     backfill_missing_snapshot_avg,
+    compact_unchanged_sale_snapshots,
     ensure_card_sale_snapshots_table,
+    prune_sale_snapshots,
 )
 from util.card_prices import ensure_card_prices_table
 from util.catalog_meta import ensure_catalog_meta_table
@@ -95,6 +97,7 @@ CATALOG_TABLES = frozenset({
     "tracked_sets",
     "card_prices",
     "card_sale_snapshots",
+    "card_sale_snapshot_syncs",
     "art_style_rules",
     "card_name_roles",
     "catalog_meta",
@@ -144,6 +147,8 @@ def _run_catalog_migrations(conn: sqlite3.Connection) -> None:
     ensure_card_prices_table(conn)
     ensure_card_sale_snapshots_table(conn)
     backfill_missing_snapshot_avg(conn)
+    compact_unchanged_sale_snapshots(conn)
+    prune_sale_snapshots(conn)
     ensure_card_indexes(conn)
     ensure_cards_fts(conn)
     ensure_catalog_meta_table(conn)

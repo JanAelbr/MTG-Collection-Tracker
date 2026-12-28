@@ -126,7 +126,7 @@ onMounted(() => {
         <h3>Popularity ratings</h3>
         <p>
           Owned singles can show one to three flames next to the name. The rating
-          is inferred from Cardmarket sale-average changes across the last 30
+          is inferred from Cardmarket sale-average changes across the last 50
           collection price syncs. Cardmarket does not publish sales volume.
         </p>
         <ul>
