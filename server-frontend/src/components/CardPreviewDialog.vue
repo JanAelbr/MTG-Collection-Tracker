@@ -9,6 +9,10 @@ import CollectionSetLink from "./CollectionSetLink.vue";
 import ScryfallIcon from "./ScryfallIcon.vue";
 import { fetchFavorites, useFavorites } from "../composables/favorites";
 import { savePricingSettings } from "../composables/pricingSettings";
+import {
+  createPriceStrategySelector,
+  strategyFromCard,
+} from "../utils/priceStrategySelection";
 import { cardmarketLinkCaption, cardmarketLinksForCard } from "../utils/cardmarketUrl";
 import { formatEuro } from "../utils/format";
 import {
@@ -61,8 +65,11 @@ const showFoilGuidePrices = computed(() =>
 const showEtchedGuidePrices = computed(() =>
   card.value?.guidePriceMatrix?.rows?.some((row) => row.etched != null),
 );
-const priceStrategy = computed(() => card.value?.priceStrategy || "trend");
-const savingPriceStrategy = ref(false);
+const pendingPriceStrategy = ref("");
+const priceStrategy = computed(() => strategyFromCard(
+  card.value?.priceStrategy,
+  pendingPriceStrategy.value,
+));
 const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
 const scryfallCardLinkUrl = computed(() => (
   card.value?.setCode && card.value?.collectorNumber
@@ -127,6 +134,9 @@ function shellCard() {
 function applyCard(next) {
   card.value = next;
   selectedFinish.value = normalizeFinish(next?.selectedFinish ?? printKey.value.finish ?? FINISH_NONFOIL);
+  if (!pendingPriceStrategy.value || pendingPriceStrategy.value === (next?.priceStrategy || "trend")) {
+    pendingPriceStrategy.value = "";
+  }
 }
 
 async function loadCard({ background = false } = {}) {
@@ -176,19 +186,20 @@ function toggleCardFace() {
   }
 }
 
-async function selectPriceStrategy(strategyId) {
-  const next = String(strategyId || "").trim();
-  if (!next || next === priceStrategy.value || savingPriceStrategy.value) {
-    return;
-  }
-  savingPriceStrategy.value = true;
-  try {
+const priceStrategySelector = createPriceStrategySelector({
+  getStrategy: () => priceStrategy.value,
+  setStrategy: (next) => {
+    pendingPriceStrategy.value = next;
+  },
+  saveStrategy: async (next) => {
     await savePricingSettings({ priceStrategy: next });
     clearClientCache();
-    await loadCard({ background: true });
-  } finally {
-    savingPriceStrategy.value = false;
-  }
+  },
+  reload: () => loadCard({ background: true }),
+});
+
+function selectPriceStrategy(strategyId) {
+  return priceStrategySelector.select(strategyId);
 }
 
 async function onToggleFavorite() {
@@ -200,6 +211,7 @@ async function onToggleFavorite() {
 
 watch(printKey, () => {
   showBackFace.value = false;
+  pendingPriceStrategy.value = "";
   const cached = readCachedCard();
   applyCard(cached || shellCard());
   loadCard({ background: Boolean(cached?.name || props.seed?.guidePriceMatrix) });

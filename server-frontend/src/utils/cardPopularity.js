@@ -141,20 +141,32 @@ function sameChartValue(left, right) {
   return Math.abs(Number(left) - Number(right)) < 0.005;
 }
 
-export function popularityHistoryPoints(history, strategyId) {
-  const key = String(strategyId || "trend");
-  const mapped = (Array.isArray(history) ? history : []).map((point) => ({
-    syncedAt: point?.syncedAt,
-    saleInferred: Boolean(point?.saleInferred),
-    value: point?.[key] ?? null,
-  }));
+function chartMetric(value) {
+  if (value == null || Number.isNaN(Number(value))) {
+    return null;
+  }
+  return Number(value);
+}
+
+export function popularityHistoryPoints(history) {
+  const mapped = (Array.isArray(history) ? history : []).map((point) => {
+    const avg1 = chartMetric(point?.avg1);
+    return {
+      syncedAt: point?.syncedAt,
+      saleInferred: Boolean(point?.saleInferred),
+      avg1,
+      low: chartMetric(point?.low),
+      value: avg1,
+    };
+  });
   const collapsed = [];
   for (const point of mapped) {
     const previous = collapsed[collapsed.length - 1];
     if (
       previous
       && localDayKey(previous.syncedAt) === localDayKey(point.syncedAt)
-      && sameChartValue(previous.value, point.value)
+      && sameChartValue(previous.avg1, point.avg1)
+      && sameChartValue(previous.low, point.low)
       && previous.saleInferred === point.saleInferred
     ) {
       collapsed[collapsed.length - 1] = point;

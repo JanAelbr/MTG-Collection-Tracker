@@ -37,29 +37,31 @@ describe("cardPopularity", () => {
     expect(formatSyncStamp("")).toBe("—");
   });
 
-  it("maps history points onto the selected strategy", () => {
+  it("maps history points onto Avg 1 day and Low", () => {
     expect(popularityHistoryPoints([
-      { syncedAt: "2026-12-24T08:00:00Z", trend: 10, avg7: 9, saleInferred: false },
-      { syncedAt: "2026-12-24T09:00:00Z", trend: 11, avg7: 9.5, saleInferred: true },
-    ], "avg7")).toEqual([
-      { syncedAt: "2026-12-24T08:00:00Z", saleInferred: false, value: 9 },
-      { syncedAt: "2026-12-24T09:00:00Z", saleInferred: true, value: 9.5 },
+      { syncedAt: "2026-12-24T08:00:00Z", trend: 10, avg1: 9, low: 7, saleInferred: false },
+      { syncedAt: "2026-12-24T09:00:00Z", trend: 11, avg1: 9.5, low: 7.2, saleInferred: true },
+    ])).toEqual([
+      { syncedAt: "2026-12-24T08:00:00Z", saleInferred: false, avg1: 9, low: 7, value: 9 },
+      { syncedAt: "2026-12-24T09:00:00Z", saleInferred: true, avg1: 9.5, low: 7.2, value: 9.5 },
     ]);
   });
 
-  it("keeps one graph point per day unless the value or sale signal changes", () => {
+  it("keeps one graph point per day unless Avg 1 day, Low, or the sale signal changes", () => {
     expect(popularityHistoryPoints([
-      { syncedAt: "2026-12-23T12:00:00Z", trend: 10, saleInferred: false },
-      { syncedAt: "2026-12-24T10:00:00Z", trend: 10, saleInferred: false },
-      { syncedAt: "2026-12-24T11:00:00Z", trend: 10, saleInferred: false },
-      { syncedAt: "2026-12-24T12:00:00Z", trend: 10.5, saleInferred: true },
-      { syncedAt: "2026-12-24T13:00:00Z", trend: 10.5, saleInferred: true },
-      { syncedAt: "2026-12-25T12:00:00Z", trend: 10.5, saleInferred: false },
-    ], "trend")).toEqual([
-      { syncedAt: "2026-12-23T12:00:00Z", saleInferred: false, value: 10 },
-      { syncedAt: "2026-12-24T11:00:00Z", saleInferred: false, value: 10 },
-      { syncedAt: "2026-12-24T13:00:00Z", saleInferred: true, value: 10.5 },
-      { syncedAt: "2026-12-25T12:00:00Z", saleInferred: false, value: 10.5 },
+      { syncedAt: "2026-12-23T12:00:00Z", avg1: 10, low: 8, saleInferred: false },
+      { syncedAt: "2026-12-24T10:00:00Z", avg1: 10, low: 8, saleInferred: false },
+      { syncedAt: "2026-12-24T11:00:00Z", avg1: 10, low: 8, saleInferred: false },
+      { syncedAt: "2026-12-24T12:00:00Z", avg1: 10.5, low: 8, saleInferred: true },
+      { syncedAt: "2026-12-24T13:00:00Z", avg1: 10.5, low: 8, saleInferred: true },
+      { syncedAt: "2026-12-24T14:00:00Z", avg1: 10.5, low: 7.5, saleInferred: true },
+      { syncedAt: "2026-12-25T12:00:00Z", avg1: 10.5, low: 7.5, saleInferred: false },
+    ])).toEqual([
+      { syncedAt: "2026-12-23T12:00:00Z", saleInferred: false, avg1: 10, low: 8, value: 10 },
+      { syncedAt: "2026-12-24T11:00:00Z", saleInferred: false, avg1: 10, low: 8, value: 10 },
+      { syncedAt: "2026-12-24T13:00:00Z", saleInferred: true, avg1: 10.5, low: 8, value: 10.5 },
+      { syncedAt: "2026-12-24T14:00:00Z", saleInferred: true, avg1: 10.5, low: 7.5, value: 10.5 },
+      { syncedAt: "2026-12-25T12:00:00Z", saleInferred: false, avg1: 10.5, low: 7.5, value: 10.5 },
     ]);
   });
 

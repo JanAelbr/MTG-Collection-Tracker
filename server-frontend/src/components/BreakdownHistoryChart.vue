@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { formatPercentChange } from "../utils/format";
 import {
   formatHistoryAxisValue,
@@ -44,7 +44,7 @@ const padding = computed(() => ({
 }));
 const plotWidth = computed(() => Math.max(1, width.value - padding.value.left - padding.value.right));
 const plotHeight = computed(() => Math.max(1, height.value - padding.value.top - padding.value.bottom));
-const hovered = ref(null);
+const hoveredIndex = ref(null);
 const plotRef = ref(null);
 const svgRef = ref(null);
 const baselineIndex = ref(0);
@@ -82,8 +82,17 @@ watch(plotRef, (el) => {
   plotObserver.observe(el);
 });
 
+function clearHover() {
+  hoveredIndex.value = null;
+}
+
+onMounted(() => {
+  window.addEventListener("scroll", clearHover, true);
+});
+
 onBeforeUnmount(() => {
   plotObserver?.disconnect();
+  window.removeEventListener("scroll", clearHover, true);
 });
 
 watch(
@@ -291,10 +300,41 @@ function seriesChange(item) {
   return formatPercentChange(delta, first).trim();
 }
 
-function selectBaseline(dot) {
-  baselineIndex.value = baselineIndex.value === dot.index
+function nearestDateIndex(clientX) {
+  const svg = svgRef.value;
+  const dates = props.dates || [];
+  if (!svg || !dates.length) {
+    return null;
+  }
+  const rect = svg.getBoundingClientRect();
+  const x = ((clientX - rect.left) / Math.max(rect.width, 1)) * width.value;
+  let bestIndex = 0;
+  let bestDistance = Math.abs(xFor(0) - x);
+  for (let index = 1; index < dates.length; index += 1) {
+    const distance = Math.abs(xFor(index) - x);
+    if (distance < bestDistance) {
+      bestIndex = index;
+      bestDistance = distance;
+    }
+  }
+  return bestIndex;
+}
+
+function onPlotMove(event) {
+  hoveredIndex.value = nearestDateIndex(event.clientX);
+}
+
+function selectBaseline(index) {
+  if (index == null || index < 0) {
+    return;
+  }
+  baselineIndex.value = baselineIndex.value === index
     ? defaultBaselineIndex.value
-    : dot.index;
+    : index;
+}
+
+function onPlotClick(event) {
+  selectBaseline(nearestDateIndex(event.clientX));
 }
 
 function copyDeltaLabel(delta) {
@@ -342,17 +382,36 @@ const dots = computed(() => {
   return items;
 });
 
-function tooltipPlacement(dot) {
+const hoveredDay = computed(() => {
+  const index = hoveredIndex.value;
+  if (index == null || !props.dates[index]) {
+    return null;
+  }
+  const rows = dots.value.filter((dot) => dot.index === index);
+  if (!rows.length) {
+    return null;
+  }
+  const y = Math.min(...rows.map((row) => row.y));
+  return {
+    index,
+    x: xFor(index),
+    y,
+    date: props.dates[index] || "",
+    rows,
+  };
+});
+
+function tooltipPlacement(day) {
   const svg = svgRef.value;
-  if (!svg || !dot) {
+  if (!svg || !day) {
     return null;
   }
   const rect = svg.getBoundingClientRect();
-  const x = rect.left + (dot.x / width.value) * rect.width;
-  const y = rect.top + (dot.y / height.value) * rect.height;
+  const x = rect.left + (day.x / width.value) * rect.width;
+  const y = rect.top + (day.y / height.value) * rect.height;
   const margin = 12;
-  const estimatedWidth = 200;
-  const estimatedHeight = 92;
+  const estimatedWidth = 220;
+  const estimatedHeight = 56 + (day.rows?.length || 1) * 36;
   const preferAbove = y - estimatedHeight - margin > margin;
   let translateX = "-50%";
   if (x - estimatedWidth / 2 < margin) {
@@ -369,10 +428,10 @@ function tooltipPlacement(dot) {
 }
 
 const tooltipStyle = computed(() => {
-  if (!hovered.value || !hasPoints.value) {
+  if (!hoveredDay.value || !hasPoints.value) {
     return { display: "none" };
   }
-  return tooltipPlacement(hovered.value) || { display: "none" };
+  return tooltipPlacement(hoveredDay.value) || { display: "none" };
 });
 </script>
 
@@ -381,7 +440,13 @@ const tooltipStyle = computed(() => {
     <h3 v-if="showTitle" class="deck-breakdown-chart-title">{{ title }}</h3>
     <p v-if="!hasPoints" class="deck-breakdown-chart-empty">{{ emptyLabel }}</p>
     <template v-else>
-      <div ref="plotRef" class="breakdown-history-plot" @mouseleave="hovered = null">
+      <div
+        ref="plotRef"
+        class="breakdown-history-plot"
+        @mousemove="onPlotMove"
+        @mouseleave="hoveredIndex = null"
+        @click="onPlotClick"
+      >
         <svg
           ref="svgRef"
           class="breakdown-history-svg"
@@ -406,6 +471,14 @@ const tooltipStyle = computed(() => {
             :x2="width - padding.right"
             :y1="yFor(0)"
             :y2="yFor(0)"
+          />
+          <line
+            v-if="hoveredDay"
+            class="breakdown-history-hover-line"
+            :x1="hoveredDay.x"
+            :x2="hoveredDay.x"
+            :y1="padding.top"
+            :y2="height - padding.bottom"
           />
           <text
             v-for="tick in yTicks"
@@ -447,8 +520,6 @@ const tooltipStyle = computed(() => {
               :cy="dot.y"
               r="10"
               fill="transparent"
-              @mouseenter="hovered = dot"
-              @click="selectBaseline(dot)"
             />
             <circle
               v-if="dot.isBaseline"
@@ -482,19 +553,28 @@ const tooltipStyle = computed(() => {
       </div>
       <Teleport to="body">
         <div
-          v-if="hovered"
+          v-if="hoveredDay"
           class="breakdown-history-tooltip"
           :style="tooltipStyle"
         >
-          <strong>{{ hovered.label }}</strong>
-          <span>{{ hovered.date }}</span>
-          <span>
-            {{ formatPlot(hovered.value) }}
-            <template v-if="hovered.change"> {{ hovered.change }}</template>
-          </span>
-          <span v-if="hovered.copies || hovered.copyDeltaLabel">
-            <template v-if="hovered.copies">{{ hovered.copies }} {{ hovered.copies === 1 ? "copy" : "copies" }}</template>
-            <template v-if="hovered.copyDeltaLabel"> · {{ hovered.copyDeltaLabel }}</template>
+          <strong>{{ hoveredDay.date }}</strong>
+          <span
+            v-for="row in hoveredDay.rows"
+            :key="row.key"
+            class="breakdown-history-tooltip-row"
+          >
+            <span class="breakdown-history-tooltip-swatch" :style="{ background: row.color }" />
+            <span class="breakdown-history-tooltip-copy">
+              <strong>{{ row.label }}</strong>
+              <span>
+                {{ formatPlot(row.value) }}
+                <template v-if="row.change"> {{ row.change }}</template>
+              </span>
+              <span v-if="row.copies || row.copyDeltaLabel">
+                <template v-if="row.copies">{{ row.copies }} {{ row.copies === 1 ? "copy" : "copies" }}</template>
+                <template v-if="row.copyDeltaLabel"> · {{ row.copyDeltaLabel }}</template>
+              </span>
+            </span>
           </span>
           <span class="breakdown-history-tooltip-hint">Click to measure % from here</span>
         </div>

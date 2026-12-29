@@ -12,6 +12,15 @@ const TTL_BY_PREFIX = [
 
 const store = new Map();
 let knownEpoch = null;
+let cacheGeneration = 0;
+
+function bumpCacheGeneration() {
+  cacheGeneration += 1;
+}
+
+export function getCacheGeneration() {
+  return cacheGeneration;
+}
 
 function ttlForPath(path) {
   for (const [prefix, ttl] of TTL_BY_PREFIX) {
@@ -34,6 +43,7 @@ export function noteServerEpoch(epoch) {
   const next = String(epoch);
   if (knownEpoch !== null && knownEpoch !== next) {
     store.clear();
+    bumpCacheGeneration();
   }
   knownEpoch = next;
 }
@@ -69,6 +79,7 @@ export function touchCachedEntry(cacheKey) {
 
 export function clearClientCache() {
   store.clear();
+  bumpCacheGeneration();
 }
 
 export function clearClientCachePrefix(prefix) {
@@ -77,6 +88,7 @@ export function clearClientCachePrefix(prefix) {
       store.delete(key);
     }
   }
+  bumpCacheGeneration();
 }
 
 const MUTATION_PREFIXES = {

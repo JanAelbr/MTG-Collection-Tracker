@@ -801,6 +801,7 @@ button.stats-card-action:focus-visible {
   border: 1px solid #c5d0d6;
   border-radius: 8px;
   background: #f3f5f7;
+  cursor: pointer;
 }
 
 .breakdown-history-svg {
@@ -825,7 +826,7 @@ button.stats-card-action:focus-visible {
   flex-direction: column;
   gap: 2px;
   min-width: 120px;
-  max-width: min(240px, calc(100vw - 24px));
+  max-width: min(280px, calc(100vw - 24px));
   padding: 6px 8px;
   border-radius: 8px;
   background: #1f2933;
@@ -838,6 +839,27 @@ button.stats-card-action:focus-visible {
 
 .breakdown-history-tooltip strong {
   font-weight: 600;
+}
+
+.breakdown-history-tooltip-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.breakdown-history-tooltip-swatch {
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.breakdown-history-tooltip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .breakdown-history-tooltip-hint {
@@ -869,6 +891,13 @@ button.stats-card-action:focus-visible {
 .breakdown-history-zero {
   stroke: #546e7a;
   stroke-width: 1.5;
+}
+
+.breakdown-history-hover-line {
+  stroke: #90a4ae;
+  stroke-width: 1;
+  opacity: 0.85;
+  pointer-events: none;
 }
 
 .breakdown-history-axis {

@@ -843,6 +843,38 @@
   font-weight: 600;
 }
 
+.card-detail-guide-table th.is-selected-finish,
+.card-detail-guide-table td.is-selected-finish {
+  background: #f4f7f2;
+  color: #1b5e20;
+}
+
+.card-detail-finish-header {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.card-detail-finish-header:hover,
+.card-detail-finish-header:focus-visible {
+  text-decoration: underline;
+}
+
+.card-detail-finish-header:focus-visible {
+  outline: 2px solid #7cb342;
+  outline-offset: 2px;
+}
+
+.card-detail-guide-table th.is-selected-finish .card-detail-finish-header {
+  color: #1b5e20;
+}
+
 .card-detail-strategy-row {
   cursor: pointer;
 }
@@ -927,7 +959,9 @@
 .card-detail-popularity-chart-slot {
   flex: 1 1 auto;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
   min-height: 0;
 }
 
@@ -936,66 +970,51 @@
   margin: 0;
 }
 
+.card-price-series-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.card-price-series-stats-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.card-price-series-stats dt {
+  color: #66707a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.card-price-series-stats dd {
+  margin: 0;
+  color: #1f2933;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.card-price-series-stats dd.is-up {
+  color: #1b5e20;
+}
+
+.card-price-series-stats dd.is-down {
+  color: #b71c1c;
+}
+
 .card-detail-popularity-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin: 6px 0 0;
-}
-
-.card-detail-popularity-help {
-  position: relative;
-  display: inline-flex;
-}
-
-.card-detail-popularity-help-btn {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid #cfd8dc;
-  border-radius: 999px;
-  background: #fff;
-  color: #546e7a;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-  cursor: help;
-}
-
-.card-detail-popularity-help-btn:hover,
-.card-detail-popularity-help-btn:focus-visible {
-  border-color: #1b5e20;
-  color: #1b5e20;
-  outline: none;
-}
-
-.card-detail-popularity-tooltip {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 6px);
-  z-index: 20;
-  width: max-content;
-  max-width: 240px;
-  padding: 8px 10px;
-  border: 1px solid #d0d7de;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
-  color: #333;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.35;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.card-detail-popularity-help:hover .card-detail-popularity-tooltip,
-.card-detail-popularity-help:focus-within .card-detail-popularity-tooltip {
-  opacity: 1;
-  visibility: visible;
+  min-height: 18px;
 }
 
 .card-detail-popularity-list-toggle {
@@ -1018,6 +1037,21 @@
   border: 1px solid #c5d0d6;
   border-radius: 8px;
   background: transparent;
+  cursor: crosshair;
+}
+
+.card-popularity-chart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 400 / 204;
+  padding: 0;
+  text-align: center;
+}
+
+.card-popularity-chart-empty .card-detail-empty {
+  margin: 0;
+  padding: 0 12px;
 }
 
 .card-popularity-chart-svg {
@@ -1039,9 +1073,24 @@
   stroke-linecap: round;
 }
 
-.card-popularity-chart-hit {
-  fill: transparent;
-  cursor: pointer;
+.card-popularity-chart-line.is-low {
+  stroke: #8b0000;
+  stroke-width: 2;
+}
+
+.card-popularity-chart-hover-line {
+  stroke: #90a4ae;
+  stroke-width: 1;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.card-popularity-chart-purchase-line {
+  stroke: #78909c;
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+  opacity: 0.8;
+  pointer-events: none;
 }
 
 .card-popularity-chart-point {
@@ -1049,8 +1098,59 @@
   pointer-events: none;
 }
 
+.card-popularity-chart-point.is-low {
+  fill: #8b0000;
+}
+
 .card-popularity-chart-point.is-sale {
   fill: #ef6c00;
+}
+
+.card-popularity-chart-legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 6px;
+  color: #546e7a;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.card-popularity-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.card-popularity-chart-legend-item.is-hidden {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+.card-popularity-chart-swatch {
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  background: #1b5e20;
+}
+
+.card-popularity-chart-swatch.is-low {
+  background: #8b0000;
+}
+
+.card-popularity-chart-swatch.is-purchase {
+  background: repeating-linear-gradient(
+    90deg,
+    #78909c 0 4px,
+    transparent 4px 7px
+  );
 }
 
 .card-popularity-chart-label {
@@ -1108,6 +1208,16 @@
 
 .card-detail-popularity-table td:first-child {
   white-space: nowrap;
+}
+
+.card-detail-sync-list-modal {
+  width: min(560px, 100%);
+  max-height: min(80vh, 720px);
+}
+
+.card-detail-sync-list-modal .card-detail-guide-table-wrap {
+  overflow: auto;
+  min-height: 0;
 }
 
 .card-detail-panel {

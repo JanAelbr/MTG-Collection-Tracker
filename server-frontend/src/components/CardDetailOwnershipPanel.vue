@@ -26,6 +26,7 @@ import {
 const props = defineProps({
   card: { type: Object, required: true },
   manageableFinishes: { type: Array, default: () => [] },
+  selectedFinish: { type: Number, default: null },
   loading: { type: Boolean, default: false },
   defaultDeckId: { type: String, default: "" },
 });
@@ -55,6 +56,25 @@ const finishOptions = computed(() => {
     label: cardFinishLabel(props.card, finish),
   }));
 });
+
+const addFinish = computed(() => {
+  if (props.selectedFinish != null) {
+    const selected = normalizeFinish(props.selectedFinish);
+    if (finishOptions.value.some((option) => option.value === selected)) {
+      return selected;
+    }
+  }
+  if (finishOptions.value.some((option) => option.value === FINISH_NONFOIL)) {
+    return FINISH_NONFOIL;
+  }
+  return finishOptions.value[0]?.value ?? null;
+});
+
+const addFinishLabel = computed(() =>
+  addFinish.value == null ? "copy" : `${cardFinishLabel(props.card, addFinish.value).toLowerCase()} copy`,
+);
+
+const addCopyLabel = computed(() => `Add ${addFinishLabel.value} to default storage`);
 
 const activeInstance = computed(() => {
   if (activeTab.value === "summary" || activeTab.value === "empty") {
@@ -362,9 +382,7 @@ async function onRemoveInstance(instance) {
 }
 
 async function onAddCopy() {
-  const preferredFinish = finishOptions.value.some((option) => option.value === FINISH_NONFOIL)
-    ? FINISH_NONFOIL
-    : finishOptions.value[0]?.value;
+  const preferredFinish = addFinish.value;
   if (preferredFinish == null) {
     error.value = "No finish available to add.";
     return;
@@ -446,6 +464,18 @@ watch(
     syncDefaultTab();
   },
   { immediate: true, deep: true },
+);
+
+watch(
+  () => props.selectedFinish,
+  (finish) => {
+    if (finish == null || !activeInstance.value) {
+      return;
+    }
+    if (normalizeFinish(activeInstance.value.finish) !== normalizeFinish(finish)) {
+      activeTab.value = showSummaryTab.value ? "summary" : activeTab.value;
+    }
+  },
 );
 
 onMounted(async () => {
@@ -563,8 +593,8 @@ onMounted(async () => {
       <button
         type="button"
         class="card-detail-browser-tab card-detail-browser-tab-add"
-        aria-label="Add non-foil copy to default storage"
-        title="Add non-foil copy to default storage"
+        :aria-label="addCopyLabel"
+        :title="addCopyLabel"
         :disabled="busy || loading || !finishOptions.length"
         @click="onAddCopy"
       >
@@ -575,7 +605,7 @@ onMounted(async () => {
     <div class="card-detail-browser-panel">
       <div v-if="activeTab === 'empty'" class="card-detail-instance-fields">
         <p class="card-detail-add-copy-lead">
-          No owned copies yet. Click + to add a non-foil copy to default storage.
+          No owned copies yet. Click + to add a {{ addFinishLabel }} to default storage.
         </p>
         <div
           v-if="deckMemberships.length"
@@ -615,7 +645,7 @@ onMounted(async () => {
 
         <DeckAddControl
           class="card-detail-storage-deck-add"
-          :card="{ ...card, finish: FINISH_NONFOIL }"
+          :card="{ ...card, finish: addFinish ?? FINISH_NONFOIL }"
           :default-deck-id="defaultDeckId"
           compact
           @added="onDeckChanged"

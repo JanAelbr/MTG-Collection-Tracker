@@ -8,6 +8,8 @@ import {
 
   getCachedEntry,
 
+  getCacheGeneration,
+
   invalidateAfterMutation,
 
   noteServerEpoch,
@@ -202,16 +204,17 @@ export async function apiRequest(path, options = {}) {
   const endpointKey = requestEndpointKey(method, path);
 
   if (method === "GET") {
+    const generation = getCacheGeneration();
     const inflight = inflightGets.get(endpointKey);
-    if (inflight) {
-      return inflight;
+    if (inflight?.generation === generation) {
+      return inflight.promise;
     }
     const requestPromise = performApiRequest(path, options).finally(() => {
-      if (inflightGets.get(endpointKey) === requestPromise) {
+      if (inflightGets.get(endpointKey)?.promise === requestPromise) {
         inflightGets.delete(endpointKey);
       }
     });
-    inflightGets.set(endpointKey, requestPromise);
+    inflightGets.set(endpointKey, { generation, promise: requestPromise });
     return requestPromise;
   }
 
@@ -223,6 +226,7 @@ async function performApiRequest(path, options = {}) {
   const { notify = true, ...requestOptions } = options;
   const cacheKey = cacheKeyFor(method, path);
   const useCache = shouldUseClientCache(method, path);
+  const requestGeneration = getCacheGeneration();
   const abortFamilyKey = requestAbortFamilyKey(method, path);
 
   if (useCache) {
@@ -279,7 +283,7 @@ async function performApiRequest(path, options = {}) {
       throw new Error(message);
     }
 
-    if (useCache) {
+    if (useCache && requestGeneration === getCacheGeneration()) {
       setCachedEntry(
         cacheKey,
         payload,

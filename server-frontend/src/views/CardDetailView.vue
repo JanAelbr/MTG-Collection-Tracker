@@ -9,6 +9,7 @@ import CardVariantGallery from "../components/CardVariantGallery.vue";
 import CardDetailOwnershipPanel from "../components/CardDetailOwnershipPanel.vue";
 import CardPopularityBadge from "../components/CardPopularityBadge.vue";
 import CardPopularityChart from "../components/CardPopularityChart.vue";
+import CardPriceSeriesStats from "../components/CardPriceSeriesStats.vue";
 import CardmarketIcon from "../components/CardmarketIcon.vue";
 import ScryfallIcon from "../components/ScryfallIcon.vue";
 import { cardmarketLinkCaption, cardmarketLinksForCard } from "../utils/cardmarketUrl";
@@ -16,7 +17,6 @@ import { formatEuro, formatSyncStamp } from "../utils/format";
 import {
   formatPopularityAverageChange,
   popularityChangeLabel,
-  popularityDetailSummary,
   popularityHistoryPoints,
 } from "../utils/cardPopularity";
 import { priceStrategyDescription } from "../utils/priceStrategies";
@@ -33,6 +33,10 @@ import {
 import CollectionSetLink from "../components/CollectionSetLink.vue";
 import { fetchFavorites, useFavorites } from "../composables/favorites";
 import { savePricingSettings } from "../composables/pricingSettings";
+import {
+  createPriceStrategySelector,
+  strategyFromCard,
+} from "../utils/priceStrategySelection";
 import { PRICE_SYNC_POLL_MS } from "../composables/startupPriceSync";
 import { catalogVisibleFamilyCodes } from "../utils/priceSyncMovers";
 import { scryfallCardUri, scryfallPrintsSearchUri } from "../utils/scryfall";
@@ -84,23 +88,22 @@ const selectedFinishState = computed(() => (
 ));
 const selectedPopularity = computed(() => selectedFinishState.value?.popularity || null);
 const selectedFinishOwned = computed(() => Boolean(selectedFinishState.value?.owned));
-const showPopularityList = ref(false);
-const savingPriceStrategy = ref(false);
+const showSyncListModal = ref(false);
+const pendingPriceStrategy = ref("");
 
-const popularityStrategyLabel = computed(() => (
-  card.value?.guidePriceMatrix?.strategies?.find((item) => item.id === priceStrategy.value)?.label
-  || priceStrategy.value
-));
 const popularityChartPoints = computed(() =>
-  popularityHistoryPoints(selectedPopularity.value?.history, priceStrategy.value),
+  popularityHistoryPoints(selectedPopularity.value?.history),
 );
-const popularityChartDescription = computed(() => {
-  const lines = [popularityDetailSummary(selectedPopularity.value)];
-  if (selectedPopularity.value?.lastSaleAt) {
-    lines.push(`Last inferred sale: ${formatSyncStamp(selectedPopularity.value.lastSaleAt)}`);
+const selectedFinishPurchaseValue = computed(() => {
+  const summary = (card.value?.ownershipSummary || []).find(
+    (row) => Number(row.finish) === Number(selectedFinish.value),
+  );
+  const averagePaid = Number(summary?.avgPurchase);
+  if (Number.isFinite(averagePaid) && averagePaid > 0) {
+    return averagePaid;
   }
-  lines.push("Inferred from Cardmarket sale averages. Volume is not published.");
-  return lines.filter(Boolean).join(" ");
+  const purchase = Number(selectedFinishState.value?.purchaseValue);
+  return Number.isFinite(purchase) && purchase > 0 ? purchase : null;
 });
 
 const cardmarketLinks = computed(() => cardmarketLinksForCard(card.value));
@@ -231,7 +234,7 @@ function applyKnownCard() {
   if (cached) {
     card.value = cached;
     selectedFinish.value = normalizeFinish(cached.selectedFinish ?? FINISH_NONFOIL);
-    priceStrategy.value = cached.priceStrategy || "trend";
+    applyPriceStrategyFromCard(cached);
     return;
   }
   if (!cardMatchesRoute(card.value) || !card.value?.name) {
@@ -296,7 +299,7 @@ async function loadCard({ background = false, syncAfter = false } = {}) {
       showBackFace.value = false;
     }
     selectedFinish.value = normalizeFinish(card.value.selectedFinish ?? FINISH_NONFOIL);
-    priceStrategy.value = card.value.priceStrategy || "trend";
+    applyPriceStrategyFromCard(card.value);
     if (syncAfter) {
       void maybeAutoSync(token);
     }
@@ -325,6 +328,7 @@ async function onFinishSelected(finish) {
     return;
   }
   selectedFinish.value = normalized;
+  showSyncListModal.value = false;
   await router.replace({
     params: {
       setCode: route.params.setCode,
@@ -426,20 +430,29 @@ async function maybeAutoSync(token) {
   await syncThisCard();
 }
 
-async function selectPriceStrategy(strategyId) {
-  const next = String(strategyId || "").trim();
-  if (!next || next === priceStrategy.value || savingPriceStrategy.value) {
-    return;
+function applyPriceStrategyFromCard(nextCard) {
+  const next = strategyFromCard(nextCard?.priceStrategy, pendingPriceStrategy.value);
+  priceStrategy.value = next;
+  if (!pendingPriceStrategy.value || pendingPriceStrategy.value === (nextCard?.priceStrategy || "trend")) {
+    pendingPriceStrategy.value = "";
   }
-  savingPriceStrategy.value = true;
-  try {
-    await savePricingSettings({ priceStrategy: next });
+}
+
+const priceStrategySelector = createPriceStrategySelector({
+  getStrategy: () => priceStrategy.value,
+  setStrategy: (next) => {
+    pendingPriceStrategy.value = next;
     priceStrategy.value = next;
+  },
+  saveStrategy: async (next) => {
+    await savePricingSettings({ priceStrategy: next });
     clearClientCache();
-    await loadCard({ background: true });
-  } finally {
-    savingPriceStrategy.value = false;
-  }
+  },
+  reload: () => loadCard({ background: true }),
+});
+
+function selectPriceStrategy(strategyId) {
+  return priceStrategySelector.select(strategyId);
 }
 
 async function onToggleFavorite() {
@@ -456,6 +469,7 @@ watch(
       || next[0] !== previous[0]
       || next[1] !== previous[1];
     if (printChanged) {
+      pendingPriceStrategy.value = "";
       syncGeneration += 1;
       stopPriceSyncPoll();
       priceSyncing.value = false;
@@ -468,16 +482,28 @@ watch(
 
 applyKnownCard();
 
+function closeSyncListModal() {
+  showSyncListModal.value = false;
+}
+
+function onSyncListKeydown(event) {
+  if (event.key === "Escape" && showSyncListModal.value) {
+    closeSyncListModal();
+  }
+}
+
 onMounted(() => {
   fetchFavorites();
   ensureFavoriteCoverage().catch(() => {});
   loadCard({ syncAfter: true });
+  window.addEventListener("keydown", onSyncListKeydown);
 });
 
 onUnmounted(() => {
   syncGeneration += 1;
   loadToken += 1;
   stopPriceSyncPoll();
+  window.removeEventListener("keydown", onSyncListKeydown);
   document.body.style.overflow = "";
 });
 </script>
@@ -561,6 +587,7 @@ onUnmounted(() => {
             v-if="menuCard && card.name"
             :card="menuCard"
             :manageable-finishes="manageableFinishes"
+            :selected-finish="selectedFinish"
             :loading="false"
             :default-deck-id="activeDeckId"
             @ownership-changed="onOwnershipChanged"
@@ -572,10 +599,7 @@ onUnmounted(() => {
     </section>
 
       <section class="card-detail-panel card-detail-side">
-        <div
-          class="card-detail-guide-panel"
-          :class="{ 'has-chart': selectedFinishOwned }"
-        >
+        <div class="card-detail-guide-panel has-chart">
           <div class="card-detail-market-prices">
             <div class="card-detail-side-panel">
               <div class="card-detail-guide-heading">
@@ -606,9 +630,48 @@ onUnmounted(() => {
                   <thead>
                     <tr>
                       <th>Strategy</th>
-                      <th v-if="showNonfoilGuidePrices">Non-foil</th>
-                      <th v-if="showFoilGuidePrices">{{ cardFinishLabel(card, FINISH_FOIL) }}</th>
-                      <th v-if="showEtchedGuidePrices">Etched</th>
+                      <th
+                        v-if="showNonfoilGuidePrices"
+                        :class="{ 'is-selected-finish': selectedFinish === FINISH_NONFOIL }"
+                      >
+                        <button
+                          type="button"
+                          class="card-detail-finish-header"
+                          :aria-pressed="selectedFinish === FINISH_NONFOIL ? 'true' : 'false'"
+                          aria-label="Show Non-foil prices"
+                          @click="onFinishSelected(FINISH_NONFOIL)"
+                        >
+                          Non-foil
+                        </button>
+                      </th>
+                      <th
+                        v-if="showFoilGuidePrices"
+                        :class="{ 'is-selected-finish': selectedFinish === FINISH_FOIL }"
+                      >
+                        <button
+                          type="button"
+                          class="card-detail-finish-header"
+                          :aria-pressed="selectedFinish === FINISH_FOIL ? 'true' : 'false'"
+                          :aria-label="`Show ${cardFinishLabel(card, FINISH_FOIL)} prices`"
+                          @click="onFinishSelected(FINISH_FOIL)"
+                        >
+                          {{ cardFinishLabel(card, FINISH_FOIL) }}
+                        </button>
+                      </th>
+                      <th
+                        v-if="showEtchedGuidePrices"
+                        :class="{ 'is-selected-finish': selectedFinish === FINISH_ETCHED }"
+                      >
+                        <button
+                          type="button"
+                          class="card-detail-finish-header"
+                          :aria-pressed="selectedFinish === FINISH_ETCHED ? 'true' : 'false'"
+                          aria-label="Show Etched prices"
+                          @click="onFinishSelected(FINISH_ETCHED)"
+                        >
+                          Etched
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -633,9 +696,24 @@ onUnmounted(() => {
                           {{ row.label }}
                         </span>
                       </td>
-                      <td v-if="showNonfoilGuidePrices">{{ formatEuro(row.nonfoil) }}</td>
-                      <td v-if="showFoilGuidePrices">{{ formatEuro(row.foil) }}</td>
-                      <td v-if="showEtchedGuidePrices">{{ formatEuro(row.etched) }}</td>
+                      <td
+                        v-if="showNonfoilGuidePrices"
+                        :class="{ 'is-selected-finish': selectedFinish === FINISH_NONFOIL }"
+                      >
+                        {{ formatEuro(row.nonfoil) }}
+                      </td>
+                      <td
+                        v-if="showFoilGuidePrices"
+                        :class="{ 'is-selected-finish': selectedFinish === FINISH_FOIL }"
+                      >
+                        {{ formatEuro(row.foil) }}
+                      </td>
+                      <td
+                        v-if="showEtchedGuidePrices"
+                        :class="{ 'is-selected-finish': selectedFinish === FINISH_ETCHED }"
+                      >
+                        {{ formatEuro(row.etched) }}
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -675,68 +753,38 @@ onUnmounted(() => {
               </a>
             </div>
           </div>
-          <div
-            v-if="selectedFinishOwned"
-            class="card-detail-popularity-panel"
-          >
+          <div class="card-detail-popularity-panel">
             <div class="card-detail-popularity-chart-slot">
               <CardPopularityChart
+                v-if="selectedFinishOwned"
                 :points="popularityChartPoints"
-                :strategy-label="popularityStrategyLabel"
+                :purchase-value="selectedFinishPurchaseValue"
               />
+              <div
+                v-else
+                class="card-popularity-chart"
+              >
+                <div class="card-popularity-chart-plot card-popularity-chart-empty">
+                  <p class="card-detail-empty">
+                    No data available since the card is not owned.
+                  </p>
+                </div>
+              </div>
+              <CardPriceSeriesStats :points="selectedFinishOwned ? popularityChartPoints : []" />
             </div>
-            <div class="card-detail-popularity-toolbar">
-              <span class="card-detail-popularity-help">
-                <button
-                  type="button"
-                  class="card-detail-popularity-help-btn"
-                  aria-label="Popularity details"
-                >
-                  ?
-                </button>
-                <span class="card-detail-popularity-tooltip" role="tooltip">
-                  {{ popularityChartDescription }}
-                </span>
-              </span>
+            <div
+              v-if="selectedFinishOwned && selectedPopularity?.recentChanges?.length"
+              class="card-detail-popularity-toolbar"
+            >
               <button
-                v-if="selectedPopularity?.recentChanges?.length"
                 type="button"
                 class="card-detail-popularity-list-toggle"
-                @click="showPopularityList = !showPopularityList"
+                @click="showSyncListModal = true"
               >
-                {{ showPopularityList ? "Hide sync list" : "Show sync list" }}
+                Show sync list
               </button>
             </div>
           </div>
-        </div>
-        <div
-          v-if="showPopularityList && selectedPopularity?.recentChanges?.length"
-          class="card-detail-guide-table-wrap"
-        >
-          <table class="card-detail-guide-table card-detail-popularity-table">
-            <thead>
-              <tr>
-                <th>Sync</th>
-                <th>Signal</th>
-                <th>1d</th>
-                <th>7d</th>
-                <th>30d</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="change in selectedPopularity.recentChanges"
-                :key="change.syncedAt"
-                :class="{ 'is-sale': change.saleInferred }"
-              >
-                <td>{{ formatSyncStamp(change.syncedAt, { compact: true }) }}</td>
-                <td>{{ popularityChangeLabel(change) }}</td>
-                <td>{{ formatPopularityAverageChange(change.previousAvg1, change.avg1) }}</td>
-                <td>{{ formatPopularityAverageChange(change.previousAvg7, change.avg7) }}</td>
-                <td>{{ formatPopularityAverageChange(change.previousAvg30, change.avg30) }}</td>
-              </tr>
-            </tbody>
-          </table>
         </div>
       </section>
     </div>
@@ -765,6 +813,58 @@ onUnmounted(() => {
         show-arrows
       />
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="showSyncListModal && selectedPopularity?.recentChanges?.length"
+        class="modal-backdrop"
+        @click.self="closeSyncListModal"
+      >
+        <div
+          class="modal-card card-detail-sync-list-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="card-detail-sync-list-title"
+        >
+          <h3 id="card-detail-sync-list-title">Sync list</h3>
+          <div class="card-detail-guide-table-wrap">
+            <table class="card-detail-guide-table card-detail-popularity-table">
+              <thead>
+                <tr>
+                  <th>Sync</th>
+                  <th>Signal</th>
+                  <th>1d</th>
+                  <th>7d</th>
+                  <th>30d</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="change in selectedPopularity.recentChanges"
+                  :key="change.syncedAt"
+                  :class="{ 'is-sale': change.saleInferred }"
+                >
+                  <td>{{ formatSyncStamp(change.syncedAt, { compact: true }) }}</td>
+                  <td>{{ popularityChangeLabel(change) }}</td>
+                  <td>{{ formatPopularityAverageChange(change.previousAvg1, change.avg1) }}</td>
+                  <td>{{ formatPopularityAverageChange(change.previousAvg7, change.avg7) }}</td>
+                  <td>{{ formatPopularityAverageChange(change.previousAvg30, change.avg30) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="closeSyncListModal"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <CardPreviewDialog
       v-if="imageZoomOpen && displayImageUri"
