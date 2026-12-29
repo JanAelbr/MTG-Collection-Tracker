@@ -5,8 +5,13 @@ from pathlib import Path
 
 from lib.config import normalize_set_code
 from lib.run_log import get_logger
-from util.card_finishes import card_price_key
-from util.card_popularity import load_popularity_map, popularity_from_snapshots
+from util.card_finishes import card_price_key, finish_label
+from util.card_popularity import (
+    SALE_PRICE_EPSILON,
+    last_sale_day_metric_pairs,
+    load_popularity_map,
+    popularity_from_snapshots,
+)
 from util.last_price_sync import (
     empty_price_sync_movers,
     load_last_price_sync,
@@ -530,6 +535,141 @@ def _attach_price_sync_popularity(conn: sqlite3.Connection, cards: list[dict]) -
     return attached
 
 
+def _optional_move_price(value) -> float | None:
+    try:
+        number = float(value) if value is not None else 0.0
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _avg1_move_fields(previous, current) -> dict:
+    prev = _optional_move_price(previous)
+    curr = _optional_move_price(current)
+    moved = (
+        prev is not None
+        and curr is not None
+        and abs(curr - prev) >= SALE_PRICE_EPSILON
+    )
+    delta = (curr - prev) if moved else 0.0
+    return {
+        "avg1Previous": prev,
+        "avg1Current": curr,
+        "avg1Delta": delta,
+        "avg1Percent": (delta / prev) * 100 if moved and prev else 0.0,
+    }
+
+
+def _cards_have_avg1_day_fields(cards: list[dict]) -> bool:
+    return any(
+        "avg1Current" in card or "avg1Previous" in card
+        for card in cards
+    )
+
+
+def _catalog_rows_for_prints(
+    conn: sqlite3.Connection,
+    keys: list[tuple[str, str, int]],
+) -> dict[tuple[str, str], sqlite3.Row | tuple]:
+    lookup: dict[tuple[str, str], sqlite3.Row | tuple] = {}
+    prints = list(dict.fromkeys((set_code, number) for set_code, number, _finish in keys))
+    if not prints:
+        return lookup
+    try:
+        for index in range(0, len(prints), 400):
+            chunk = prints[index:index + 400]
+            placeholders = ",".join("(?, ?)" for _ in chunk)
+            params = [value for pair in chunk for value in pair]
+            rows = conn.execute(
+                f"""
+                SELECT set_code, collector_number, name, art_style, image_uri
+                FROM cards
+                WHERE (set_code, collector_number) IN ({placeholders})
+                """,
+                params,
+            ).fetchall()
+            for row in rows:
+                lookup[(str(row[0] or "").upper(), str(row[1] or ""))] = row
+    except sqlite3.Error:
+        return {}
+    return lookup
+
+
+def _attach_avg1_day_moves(conn: sqlite3.Connection, cards: list[dict]) -> list[dict]:
+    """Fill Avg 1 day diffs, and add finishes whose Avg 1 day moved without Trend."""
+    try:
+        pairs = last_sale_day_metric_pairs(conn)
+    except sqlite3.Error:
+        pairs = {}
+    stored_avg1 = _cards_have_avg1_day_fields(cards)
+    attached = []
+    seen: set[tuple[str, str, int]] = set()
+    for card in cards:
+        next_card = dict(card)
+        key = _move_key(next_card)
+        if key:
+            seen.add(key)
+        if not stored_avg1 and key and key in pairs:
+            next_card.update(_avg1_move_fields(
+                pairs[key].get("avg1Previous"),
+                pairs[key].get("avg1Current"),
+            ))
+        attached.append(next_card)
+    if stored_avg1 or not pairs:
+        return attached
+
+    try:
+        owned = _profile_owned_keys(conn)
+    except sqlite3.Error:
+        owned = set()
+    missing = []
+    for key, pair in pairs.items():
+        if key in seen:
+            continue
+        if key not in owned:
+            continue
+        fields = _avg1_move_fields(pair.get("avg1Previous"), pair.get("avg1Current"))
+        if not fields["avg1Delta"]:
+            continue
+        missing.append((key, pair, fields))
+    if not missing:
+        return attached
+
+    lookup = _catalog_rows_for_prints(conn, [item[0] for item in missing])
+    for key, pair, fields in missing:
+        set_code, number, finish_id = key
+        extra = lookup.get((set_code, number))
+        name = str((extra[2] if extra else "") or "").strip()
+        art_style = str((extra[3] if extra else "") or "").strip()
+        image_uri = str((extra[4] if extra else "") or "").strip()
+        finish = finish_label(finish_id)
+        label = name or f"{set_code} #{number}".strip()
+        if finish:
+            label = f"{label} ({finish})"
+        trend_prev = _optional_move_price(pair.get("trendPrevious")) or 0.0
+        trend_curr = _optional_move_price(pair.get("trendCurrent")) or 0.0
+        trend_moved = trend_prev > 0 and trend_curr != trend_prev
+        trend_delta = (trend_curr - trend_prev) if trend_moved else 0.0
+        attached.append({
+            "id": f"{set_code}|{number}|{finish_id}",
+            "label": label,
+            "name": name,
+            "setCode": set_code,
+            "collectorNumber": number,
+            "artStyle": art_style,
+            "finish": finish,
+            "finishId": finish_id,
+            "owned": True,
+            "imageUri": image_uri,
+            "previous": trend_prev,
+            "current": trend_curr,
+            "delta": trend_delta,
+            "percent": (trend_delta / trend_prev) * 100 if trend_prev > 0 else 0.0,
+            **fields,
+        })
+    return attached
+
+
 def hydrate_price_sync_cards(conn: sqlite3.Connection, cards) -> list:
     items = [dict(card) for card in cards or [] if isinstance(card, dict)]
     pending = []
@@ -578,7 +718,7 @@ def hydrate_price_sync_cards(conn: sqlite3.Connection, cards) -> list:
                 if not next_card.get("imageUri") and extra[3]:
                     next_card["imageUri"] = extra[3]
                 hydrated.append(next_card)
-    return _attach_price_sync_popularity(conn, hydrated)
+    return _attach_price_sync_popularity(conn, _attach_avg1_day_moves(conn, hydrated))
 
 
 def get_price_sync_status(conn: sqlite3.Connection) -> dict:

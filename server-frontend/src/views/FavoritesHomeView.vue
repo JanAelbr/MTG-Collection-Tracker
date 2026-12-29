@@ -1,6 +1,6 @@
 <script setup>
 import "../styles/favorites-home.css";
-import { computed, onActivated, onMounted, onUnmounted, ref } from "vue";
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, clearClientCache, ignoreAborted, peekCachedGet } from "../api";
 import LoadingIndicator from "../components/LoadingIndicator.vue";
@@ -32,7 +32,10 @@ import {
 import { deckDayRows } from "../utils/deckBrowse";
 import { homeChangesRoute, homeRouteQueryValue } from "../utils/homeRoutes";
 import {
+  DAY_CHANGE_METRIC_AVG1,
+  DAY_CHANGE_METRIC_TREND,
   HOME_PRICE_TINT_FLOOR,
+  cardsForDayMetric,
   collectPriceSyncCards,
   compareCardsByCollectorNumber,
   firstPriceSyncCards,
@@ -40,6 +43,8 @@ import {
   favoriteCardDayRows,
   favoriteSetDayRows,
   favoriteSetsDayTotal,
+  loadDayChangeMetric,
+  saveDayChangeMetric,
   sortRowsByAbsDelta,
   splitFavoriteSets,
   rankMoverRows,
@@ -55,6 +60,10 @@ const showingDetail = computed(() => Boolean(
   || homeRouteQueryValue(route.query.deck),
 ));
 const showChangedOnly = ref(true);
+const dayChangeMetric = ref(loadDayChangeMetric());
+watch(dayChangeMetric, (metric) => {
+  saveDayChangeMetric(metric);
+});
 const payload = ref(peekCachedGet("/favorites"));
 const deckIndex = ref(peekCachedGet("/decks/browse-index"));
 const decksLoaded = ref(Boolean(deckIndex.value));
@@ -71,9 +80,12 @@ const { toggleArtStyleFavorite, toggleCardFavorite, favoriteArtStyles } = useFav
 const sets = computed(() => payload.value?.sets || []);
 const artStyles = computed(() => payload.value?.artStyles || []);
 const cards = computed(() => payload.value?.cards || []);
-const lastSyncCards = computed(() => firstPriceSyncCards(
-  lastPriceSyncOutcome.value,
-  lastPriceSyncStatus.value,
+const lastSyncCards = computed(() => cardsForDayMetric(
+  firstPriceSyncCards(
+    lastPriceSyncOutcome.value,
+    lastPriceSyncStatus.value,
+  ),
+  dayChangeMetric.value,
 ));
 const favoriteStyleDayTiles = computed(() =>
   favoriteArtStyleDayRows(artStyles.value, lastSyncCards.value),
@@ -576,28 +588,52 @@ onUnmounted(() => {
     <header class="favorites-home-header">
       <div class="favorites-home-header-row">
         <h1>Home</h1>
-        <div
-          v-if="!showingDetail"
-          class="favorites-home-card-scope"
-          role="group"
-          aria-label="Which cards to show"
-        >
-          <button
-            type="button"
-            :class="{ active: showChangedOnly }"
-            :aria-pressed="showChangedOnly"
-            @click="showChangedOnly = true"
+        <div class="favorites-home-header-controls">
+          <div
+            class="favorites-home-card-scope"
+            role="group"
+            aria-label="Day change metric"
           >
-            Changed
-          </button>
-          <button
-            type="button"
-            :class="{ active: !showChangedOnly }"
-            :aria-pressed="!showChangedOnly"
-            @click="showChangedOnly = false"
+            <button
+              type="button"
+              :class="{ active: dayChangeMetric === DAY_CHANGE_METRIC_TREND }"
+              :aria-pressed="dayChangeMetric === DAY_CHANGE_METRIC_TREND"
+              @click="dayChangeMetric = DAY_CHANGE_METRIC_TREND"
+            >
+              Trend
+            </button>
+            <button
+              type="button"
+              :class="{ active: dayChangeMetric === DAY_CHANGE_METRIC_AVG1 }"
+              :aria-pressed="dayChangeMetric === DAY_CHANGE_METRIC_AVG1"
+              @click="dayChangeMetric = DAY_CHANGE_METRIC_AVG1"
+            >
+              Avg 1 day
+            </button>
+          </div>
+          <div
+            v-if="!showingDetail"
+            class="favorites-home-card-scope"
+            role="group"
+            aria-label="Which cards to show"
           >
-            All
-          </button>
+            <button
+              type="button"
+              :class="{ active: showChangedOnly }"
+              :aria-pressed="showChangedOnly"
+              @click="showChangedOnly = true"
+            >
+              Changed
+            </button>
+            <button
+              type="button"
+              :class="{ active: !showChangedOnly }"
+              :aria-pressed="!showChangedOnly"
+              @click="showChangedOnly = false"
+            >
+              All
+            </button>
+          </div>
         </div>
       </div>
       <p v-if="!showingDetail" class="favorites-home-intro">

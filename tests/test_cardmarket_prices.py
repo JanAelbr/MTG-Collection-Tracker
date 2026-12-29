@@ -11,6 +11,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from lib.db import use_single_database  # noqa: E402
+from util.card_popularity import ensure_card_sale_snapshots_table  # noqa: E402
 from util.card_prices import CARD_PRICES_TABLE_SQL  # noqa: E402
 from util.cardmarket_prices import (  # noqa: E402
     PriceSyncContext,
@@ -720,6 +721,66 @@ class SyncPricesFromGuideUpdateTests(unittest.TestCase):
                 explicit_cards={("LTR", "1")},
             )
             sale_snapshot_mock.assert_not_called()
+
+    def test_sync_records_avg1_move_when_trend_is_unchanged(self):
+        ensure_card_sale_snapshots_table(self.conn)
+        self.conn.execute(
+            """
+            INSERT INTO card_sale_snapshot_syncs (synced_at)
+            VALUES ('2026-06-15T08:00:00Z')
+            """
+        )
+        self.conn.execute(
+            """
+            INSERT INTO card_sale_snapshots (
+                set_code, collector_number, finish, avg1, trend, synced_at
+            ) VALUES ('LTR', '1', 0, 1.2, 1.0, '2026-06-15T08:00:00Z')
+            """
+        )
+        self.conn.commit()
+        row = {
+            "set_code": "LTR",
+            "collector_number": "1",
+            "name": "Ring",
+            "image_uri": "https://example.com/ring.jpg",
+            "market_value": 1.0,
+            "market_value_foil": None,
+            "market_value_etched": None,
+            "cardmarket_url": "https://www.cardmarket.com/en/Magic/Products?idProduct=42",
+            "has_nonfoil": 1,
+            "has_foil": 0,
+            "has_etched": 0,
+        }
+        guide = {42: {"trend": 1.0, "avg1": 2.5}}
+        self.conn.close()
+        with use_single_database(self.db_path), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_sync_context",
+            return_value=self.context,
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.clear_unowned_prices_for_non_qualifying_sets",
+            return_value=0,
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.list_cards_for_price_sync",
+            return_value=[row],
+        ), unittest.mock.patch(
+            "util.cardmarket_prices.load_price_guide_index",
+            return_value=guide,
+        ):
+            stats = sync_prices_from_guide(
+                "2026-06-16",
+                set_codes={"LTR"},
+                missing_only=False,
+            )
+
+        self.assertEqual(stats["updated_fields"], 0)
+        self.assertEqual(len(stats["cards"]), 1)
+        card = stats["cards"][0]
+        self.assertEqual(card["collectorNumber"], "1")
+        self.assertEqual(card["delta"], 0)
+        self.assertEqual(card["avg1Previous"], 1.2)
+        self.assertEqual(card["avg1Current"], 2.5)
+        self.assertAlmostEqual(card["avg1Delta"], 1.3)
+        self.assertEqual(stats["movers"]["absolute"]["risers"], [])
 
 
 class PriceMoverRankTests(unittest.TestCase):

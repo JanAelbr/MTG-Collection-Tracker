@@ -24,6 +24,14 @@
   margin-bottom: 0;
 }
 
+.favorites-home-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .favorites-home-intro,
 .favorites-home-empty,
 .favorites-home-error,

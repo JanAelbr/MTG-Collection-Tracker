@@ -14,7 +14,12 @@ from lib.db import table_exists
 from lib.config import DATA_DIR, HTTP_USER_AGENT
 from lib.run_log import get_logger
 from util.profile_demand import catalog_connection_with_demand
-from util.card_popularity import snapshot_owned_sale_averages
+from util.card_popularity import (
+    SALE_PRICE_EPSILON,
+    guide_avg1_for_finish,
+    latest_sale_avg1_map,
+    snapshot_owned_sale_averages,
+)
 from util.card_prices import (
     record_card_price,
     snapshot_owned_cardmarket_prices,
@@ -754,6 +759,39 @@ def _row_field(row, key, default=None):
     return default
 
 
+def _as_price(value) -> float:
+    try:
+        return float(value) if value is not None else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _optional_price(value) -> float | None:
+    number = _as_price(value)
+    return number if number > 0 else None
+
+
+def _avg1_moved(previous, current) -> bool:
+    prev = _as_price(previous)
+    curr = _as_price(current)
+    if prev <= 0 or curr <= 0:
+        return False
+    return abs(curr - prev) >= SALE_PRICE_EPSILON
+
+
+def _avg1_fields(previous, current) -> dict:
+    prev = _optional_price(previous)
+    curr = _optional_price(current)
+    moved = _avg1_moved(prev, curr)
+    delta = (curr - prev) if moved else 0.0
+    return {
+        "avg1Previous": prev,
+        "avg1Current": curr,
+        "avg1Delta": delta,
+        "avg1Percent": (delta / prev) * 100 if moved and prev else 0.0,
+    }
+
+
 def _record_price_move(
     moves: list[dict],
     row,
@@ -762,20 +800,18 @@ def _record_price_move(
     current,
     *,
     owned: bool = True,
+    avg1_previous=None,
+    avg1_current=None,
 ) -> None:
     if not owned:
         return
-    try:
-        prev = float(previous) if previous is not None else 0.0
-    except (TypeError, ValueError):
-        prev = 0.0
-    try:
-        curr = float(current) if current is not None else 0.0
-    except (TypeError, ValueError):
-        curr = 0.0
-    if prev <= 0 or curr == prev:
+    prev = _as_price(previous)
+    curr = _as_price(current)
+    trend_moved = prev > 0 and curr != prev
+    avg1_moved = _avg1_moved(avg1_previous, avg1_current)
+    if not trend_moved and not avg1_moved:
         return
-    delta = curr - prev
+    delta = (curr - prev) if trend_moved else 0.0
     name = str(_row_field(row, "name", "") or "").strip()
     set_code = str(_row_field(row, "set_code", "") or "").strip().upper()
     number = str(_row_field(row, "collector_number", "") or "").strip()
@@ -799,7 +835,8 @@ def _record_price_move(
         "previous": prev,
         "current": curr,
         "delta": delta,
-        "percent": (delta / prev) * 100,
+        "percent": (delta / prev) * 100 if prev > 0 else 0.0,
+        **_avg1_fields(avg1_previous, avg1_current),
     })
 
 
@@ -939,6 +976,7 @@ def sync_prices_from_guide(
             FINISH_ETCHED: [],
         }
         price_moves: list[dict] = []
+        previous_avg1 = latest_sale_avg1_map(conn)
         last_log_bucket = -1
         card_total = len(rows)
 
@@ -970,11 +1008,16 @@ def sync_prices_from_guide(
                     continue
                 if missing_only and current_value is not None:
                     continue
-                owned_finish = (
+                owned_key = (
                     str(card_set).strip().upper(),
                     collector_number,
                     int(finish_id),
-                ) in context.owned_finishes
+                )
+                owned_finish = owned_key in context.owned_finishes
+                avg1_previous = previous_avg1.get(owned_key) if owned_finish else None
+                avg1_current = (
+                    guide_avg1_for_finish(row, finish_id, guide) if owned_finish else None
+                )
 
                 finish_url = cardmarket_url_for_finish(row, finish_id, guide)
                 if not finish_url:
@@ -984,7 +1027,14 @@ def sync_prices_from_guide(
                         totals["updated_fields"] += 1
                         totals["cleared_fields"] += 1
                         _record_price_move(
-                            price_moves, row, finish_id, current_value, 0, owned=owned_finish,
+                            price_moves,
+                            row,
+                            finish_id,
+                            current_value,
+                            0,
+                            owned=owned_finish,
+                            avg1_previous=avg1_previous,
+                            avg1_current=avg1_current,
                         )
                         continue
                     stats["still_missing"] += 1
@@ -1004,7 +1054,14 @@ def sync_prices_from_guide(
                         totals["updated_fields"] += 1
                         totals["cleared_fields"] += 1
                         _record_price_move(
-                            price_moves, row, finish_id, current_value, 0, owned=owned_finish,
+                            price_moves,
+                            row,
+                            finish_id,
+                            current_value,
+                            0,
+                            owned=owned_finish,
+                            avg1_previous=avg1_previous,
+                            avg1_current=avg1_current,
                         )
                         continue
 
@@ -1015,13 +1072,30 @@ def sync_prices_from_guide(
                 if _values_equal(current_value, price):
                     stats["unchanged"] += 1
                     totals["unchanged_fields"] += 1
+                    _record_price_move(
+                        price_moves,
+                        row,
+                        finish_id,
+                        current_value,
+                        price,
+                        owned=owned_finish,
+                        avg1_previous=avg1_previous,
+                        avg1_current=avg1_current,
+                    )
                     continue
 
                 updates_by_finish[finish_id].append((price, card_set, collector_number))
                 stats["updated"] += 1
                 totals["updated_fields"] += 1
                 _record_price_move(
-                    price_moves, row, finish_id, current_value, price, owned=owned_finish,
+                    price_moves,
+                    row,
+                    finish_id,
+                    current_value,
+                    price,
+                    owned=owned_finish,
+                    avg1_previous=avg1_previous,
+                    avg1_current=avg1_current,
                 )
 
             percent = 15 + (75 * index / card_total)

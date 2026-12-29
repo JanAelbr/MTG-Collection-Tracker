@@ -516,6 +516,95 @@ def _latest_sale_snapshots(conn: sqlite3.Connection) -> dict[tuple[str, str, int
     return latest
 
 
+def latest_sale_avg1_map(conn: sqlite3.Connection) -> dict[tuple[str, str, int], float | None]:
+    """Most recent stored Avg 1 day for each owned finish."""
+    return {
+        key: _positive_price(metrics.get("avg1"))
+        for key, metrics in _latest_sale_snapshots(conn).items()
+    }
+
+
+def guide_avg1_for_finish(card, finish: int, guide: dict) -> float | None:
+    return _guide_metrics_for_finish(card, finish, guide).get("avg1")
+
+
+def _sale_metrics_as_of(
+    conn: sqlite3.Connection,
+    stamp: str,
+) -> dict[tuple[str, str, int], dict]:
+    metrics: dict[tuple[str, str, int], dict] = {}
+    if not stamp or not table_exists(conn, "card_sale_snapshots"):
+        return metrics
+    for row in conn.execute(
+        """
+        SELECT snapshots.set_code, snapshots.collector_number, snapshots.finish,
+               snapshots.avg1, snapshots.trend
+        FROM card_sale_snapshots snapshots
+        JOIN (
+            SELECT set_code, collector_number, finish, MAX(synced_at) AS synced_at
+            FROM card_sale_snapshots
+            WHERE synced_at <= ?
+            GROUP BY set_code, collector_number, finish
+        ) newest
+          ON newest.set_code = snapshots.set_code
+         AND newest.collector_number = snapshots.collector_number
+         AND newest.finish = snapshots.finish
+         AND newest.synced_at = snapshots.synced_at
+        """,
+        (stamp,),
+    ):
+        key = (
+            str(_row_get(row, "set_code", 0)).upper(),
+            str(_row_get(row, "collector_number", 1)),
+            int(_row_get(row, "finish", 2) or 0),
+        )
+        metrics[key] = {
+            "avg1": _positive_price(_row_get(row, "avg1", 3)),
+            "trend": _positive_price(_row_get(row, "trend", 4)),
+        }
+    return metrics
+
+
+def _sale_snapshot_syncs_with_rows(conn: sqlite3.Connection) -> set[str]:
+    if not table_exists(conn, "card_sale_snapshots"):
+        return set()
+    return {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT synced_at FROM card_sale_snapshots"
+        ).fetchall()
+        if row[0]
+    }
+
+
+def last_sale_day_metric_pairs(
+    conn: sqlite3.Connection,
+) -> dict[tuple[str, str, int], dict]:
+    """Avg 1 day and Trend from the last collection sync that changed sale metrics."""
+    syncs = _sale_snapshot_syncs(conn)
+    if len(syncs) < 2:
+        return {}
+    stamps_with_rows = _sale_snapshot_syncs_with_rows(conn)
+    current_index = len(syncs) - 1
+    while current_index > 0 and syncs[current_index] not in stamps_with_rows:
+        current_index -= 1
+    if current_index < 1:
+        return {}
+    previous = _sale_metrics_as_of(conn, syncs[current_index - 1])
+    current = _sale_metrics_as_of(conn, syncs[current_index])
+    pairs: dict[tuple[str, str, int], dict] = {}
+    for key in set(previous) | set(current):
+        prev = previous.get(key) or {}
+        curr = current.get(key) or {}
+        pairs[key] = {
+            "avg1Previous": prev.get("avg1"),
+            "avg1Current": curr.get("avg1"),
+            "trendPrevious": prev.get("trend"),
+            "trendCurrent": curr.get("trend"),
+        }
+    return pairs
+
+
 def prune_sale_snapshots(
     conn: sqlite3.Connection,
     *,

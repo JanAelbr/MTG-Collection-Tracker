@@ -17,6 +17,7 @@ from util.card_popularity import (  # noqa: E402
     popularity_from_snapshots,
     prune_sale_snapshots,
     sale_inferred,
+    last_sale_day_metric_pairs,
     snapshot_owned_sale_averages,
 )
 from util.card_finishes import card_price_key  # noqa: E402
@@ -299,6 +300,55 @@ class CardPopularityTests(unittest.TestCase):
             "SELECT collector_number FROM card_sale_snapshots"
         ).fetchall()
         self.assertEqual(leftover, [])
+
+    def test_last_sale_day_metric_pairs_reuse_unchanged_avg1(self):
+        self.conn.executemany(
+            "INSERT INTO card_sale_snapshot_syncs (synced_at) VALUES (?)",
+            [
+                ("2026-06-14T08:00:00Z",),
+                ("2026-06-15T08:00:00Z",),
+                ("2026-06-16T08:00:00Z",),
+            ],
+        )
+        self.conn.executemany(
+            """
+            INSERT INTO card_sale_snapshots (
+                set_code, collector_number, finish, avg1, trend, synced_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("LTR", "1", 0, 1.2, 3.0, "2026-06-14T08:00:00Z"),
+                ("LTR", "2", 0, 4.0, 5.0, "2026-06-15T08:00:00Z"),
+            ],
+        )
+        pairs = last_sale_day_metric_pairs(self.conn)
+        self.assertEqual(pairs[("LTR", "1", 0)]["avg1Previous"], 1.2)
+        self.assertEqual(pairs[("LTR", "1", 0)]["avg1Current"], 1.2)
+        self.assertEqual(pairs[("LTR", "1", 0)]["trendCurrent"], 3.0)
+
+    def test_last_sale_day_metric_pairs_skip_trailing_unchanged_sync(self):
+        self.conn.executemany(
+            "INSERT INTO card_sale_snapshot_syncs (synced_at) VALUES (?)",
+            [
+                ("2026-06-15T08:00:00Z",),
+                ("2026-06-16T08:00:00Z",),
+                ("2026-06-16T15:00:00Z",),
+            ],
+        )
+        self.conn.executemany(
+            """
+            INSERT INTO card_sale_snapshots (
+                set_code, collector_number, finish, avg1, trend, synced_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("LTR", "1", 0, 1.2, 3.0, "2026-06-15T08:00:00Z"),
+                ("LTR", "1", 0, 2.5, 3.0, "2026-06-16T08:00:00Z"),
+            ],
+        )
+        pairs = last_sale_day_metric_pairs(self.conn)
+        self.assertEqual(pairs[("LTR", "1", 0)]["avg1Previous"], 1.2)
+        self.assertEqual(pairs[("LTR", "1", 0)]["avg1Current"], 2.5)
 
 
 if __name__ == "__main__":

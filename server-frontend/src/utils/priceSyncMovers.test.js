@@ -9,6 +9,7 @@ import {
   deckImpactRows,
   deckImpactTotals,
   deckUnchangedCount,
+  cardsForDayMetric,
   collectPriceSyncCards,
   collectPriceSyncStyleRows,
   firstPriceSyncCards,
@@ -26,6 +27,41 @@ import {
   rankMoverRows,
   signedDayChange,
 } from "./priceSyncMovers";
+
+describe("cardsForDayMetric", () => {
+  const cards = [
+    {
+      collectorNumber: "1",
+      previous: 10,
+      current: 12,
+      delta: 2,
+      percent: 20,
+      avg1Previous: 4,
+      avg1Current: 3,
+      avg1Delta: -1,
+    },
+    {
+      collectorNumber: "2",
+      previous: 5,
+      current: 5,
+      delta: 0,
+      percent: 0,
+      avg1Previous: 2,
+      avg1Current: 2.5,
+      avg1Delta: 0.5,
+    },
+  ];
+
+  it("keeps Trend diffs by default", () => {
+    expect(cardsForDayMetric(cards, "trend").map((card) => card.delta)).toEqual([2, 0]);
+  });
+
+  it("maps Avg 1 day diffs onto previous, current, and delta", () => {
+    const mapped = cardsForDayMetric(cards, "avg1");
+    expect(mapped[0]).toMatchObject({ previous: 4, current: 3, delta: -1, percent: -25 });
+    expect(mapped[1]).toMatchObject({ previous: 2, current: 2.5, delta: 0.5, percent: 25 });
+  });
+});
 
 describe("aggregateArtStyleMovers", () => {
   it("groups card moves by set and art style", () => {

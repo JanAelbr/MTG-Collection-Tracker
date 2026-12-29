@@ -471,6 +471,77 @@ class PriceSyncServiceTests(unittest.TestCase):
         self.assertTrue(cards[0]["owned"])
         self.assertIn("tier", cards[0]["popularity"])
 
+    def test_hydrate_price_sync_cards_adds_avg1_only_moves(self):
+        from util.card_popularity import ensure_card_sale_snapshots_table
+
+        self.conn.executescript(
+            """
+            CREATE TABLE cards (
+                set_code TEXT,
+                collector_number TEXT,
+                name TEXT,
+                art_style TEXT,
+                image_uri TEXT
+            );
+            CREATE TABLE purchases (
+                set_code TEXT, collector_number TEXT, finish INTEGER, purchase_value REAL
+            );
+            """
+        )
+        ensure_card_sale_snapshots_table(self.conn)
+        self.conn.execute(
+            "INSERT INTO cards VALUES ('LTR', '1', 'Gandalf', 'Showcase', 'https://example.com/gandalf.jpg')"
+        )
+        self.conn.execute(
+            "INSERT INTO cards VALUES ('LTR', '2', 'Frodo', 'Regular', 'https://example.com/frodo.jpg')"
+        )
+        self.conn.executemany(
+            "INSERT INTO purchases VALUES (?, ?, ?, ?)",
+            [("LTR", "1", 0, 1), ("LTR", "2", 0, 1)],
+        )
+        self.conn.executemany(
+            "INSERT INTO card_sale_snapshot_syncs (synced_at) VALUES (?)",
+            [("2026-06-15T08:00:00Z",), ("2026-06-16T08:00:00Z",)],
+        )
+        self.conn.executemany(
+            """
+            INSERT INTO card_sale_snapshots (
+                set_code, collector_number, finish, avg1, trend, synced_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("LTR", "1", 0, 4.0, 10.0, "2026-06-15T08:00:00Z"),
+                ("LTR", "1", 0, 3.0, 12.0, "2026-06-16T08:00:00Z"),
+                ("LTR", "2", 0, 2.0, 5.0, "2026-06-15T08:00:00Z"),
+                ("LTR", "2", 0, 2.5, 5.0, "2026-06-16T08:00:00Z"),
+            ],
+        )
+        self.conn.commit()
+        cards = price_sync_service.hydrate_price_sync_cards(
+            self.conn,
+            [{
+                "id": "LTR|1|0",
+                "setCode": "LTR",
+                "collectorNumber": "1",
+                "finishId": 0,
+                "name": "Gandalf",
+                "imageUri": "https://example.com/gandalf.jpg",
+                "previous": 10.0,
+                "current": 12.0,
+                "delta": 2.0,
+                "percent": 20.0,
+            }],
+        )
+        by_number = {card["collectorNumber"]: card for card in cards}
+        self.assertEqual(by_number["1"]["avg1Previous"], 4.0)
+        self.assertEqual(by_number["1"]["avg1Current"], 3.0)
+        self.assertEqual(by_number["1"]["avg1Delta"], -1.0)
+        self.assertEqual(by_number["2"]["name"], "Frodo")
+        self.assertEqual(by_number["2"]["delta"], 0)
+        self.assertEqual(by_number["2"]["avg1Previous"], 2.0)
+        self.assertEqual(by_number["2"]["avg1Current"], 2.5)
+        self.assertAlmostEqual(by_number["2"]["avg1Delta"], 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

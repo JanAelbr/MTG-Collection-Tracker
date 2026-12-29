@@ -26,6 +26,57 @@ export function collectPriceSyncCards(payload) {
   return [];
 }
 
+export const DAY_CHANGE_METRIC_TREND = "trend";
+export const DAY_CHANGE_METRIC_AVG1 = "avg1";
+export const HOME_DAY_CHANGE_METRIC_KEY = "homeDayChangeMetric";
+
+export function normalizeDayChangeMetric(value) {
+  return value === DAY_CHANGE_METRIC_AVG1 ? DAY_CHANGE_METRIC_AVG1 : DAY_CHANGE_METRIC_TREND;
+}
+
+export function loadDayChangeMetric() {
+  try {
+    return normalizeDayChangeMetric(globalThis.localStorage?.getItem(HOME_DAY_CHANGE_METRIC_KEY));
+  } catch {
+    return DAY_CHANGE_METRIC_TREND;
+  }
+}
+
+export function saveDayChangeMetric(metric) {
+  const next = normalizeDayChangeMetric(metric);
+  try {
+    globalThis.localStorage?.setItem(HOME_DAY_CHANGE_METRIC_KEY, next);
+  } catch {
+    // Ignore storage failures; the in-memory toggle still works.
+  }
+  return next;
+}
+
+function optionalPrice(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+/** Map last-sync cards onto Trend or Avg 1 day previous/current/delta. */
+export function cardsForDayMetric(cards, metric) {
+  if (normalizeDayChangeMetric(metric) !== DAY_CHANGE_METRIC_AVG1) {
+    return [...(cards || [])];
+  }
+  return (cards || []).map((card) => {
+    const previous = optionalPrice(card?.avg1Previous);
+    const current = optionalPrice(card?.avg1Current);
+    const raw = Number(card?.avg1Delta);
+    const delta = Number.isFinite(raw) ? raw : current - previous;
+    return {
+      ...card,
+      previous,
+      current,
+      delta,
+      percent: previous > 0 ? (delta / previous) * 100 : 0,
+    };
+  });
+}
+
 export function firstPriceSyncCards(...payloads) {
   for (const payload of payloads) {
     const cards = collectPriceSyncCards(payload);
