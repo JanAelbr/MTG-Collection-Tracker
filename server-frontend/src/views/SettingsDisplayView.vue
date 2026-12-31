@@ -125,9 +125,10 @@ onMounted(() => {
       <div class="display-popularity-legend">
         <h3>Popularity ratings</h3>
         <p>
-          Owned singles can show one to three flames next to the name. The rating
-          is inferred from Cardmarket sale-average changes across the last 50
-          collection price syncs. Cardmarket does not publish sales volume.
+          Owned singles can show one to three flames next to the name. A Perfect
+          streak uses larger rainbow flames. The rating is inferred from
+          Cardmarket sale-average changes across the last 50 collection price
+          syncs. Cardmarket does not publish sales volume.
         </p>
         <ul>
           <li

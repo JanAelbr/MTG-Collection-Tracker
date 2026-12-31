@@ -34,7 +34,6 @@ function formatChange(statsValue) {
 }
 
 const emptyRows = [
-  { label: "Average", value: "—" },
   { label: "Median", value: "—" },
   { label: "Low", value: "—" },
   { label: "High", value: "—" },
@@ -52,7 +51,6 @@ const rows = computed(() => {
   }
   const current = stats.value;
   return [
-    { label: "Average", value: formatEuro(current.mean) },
     { label: "Median", value: formatEuro(current.median) },
     { label: "Low", value: formatEuro(current.min) },
     { label: "High", value: formatEuro(current.max) },

@@ -15,6 +15,7 @@ from util.card_popularity import (  # noqa: E402
     popularity_for_finish,
     popularity_for_print,
     popularity_from_snapshots,
+    popularity_tier,
     prune_sale_snapshots,
     sale_inferred,
     last_sale_day_metric_pairs,
@@ -100,6 +101,22 @@ class CardPopularityTests(unittest.TestCase):
         payload = popularity_for_print(popularity_map, "LTR", "1", [0, 1])
         self.assertEqual(payload["tier"], "hot")
 
+    def test_print_popularity_prefers_perfect_over_hot(self):
+        popularity_map = {
+            card_price_key("LTR", "1", 0): {
+                "tier": "hot",
+                "saleCount": 6,
+                "comparedSyncs": 8,
+            },
+            card_price_key("LTR", "1", 1): {
+                "tier": "perfect",
+                "saleCount": 7,
+                "comparedSyncs": 8,
+            },
+        }
+        payload = popularity_for_print(popularity_map, "LTR", "1", [0, 1])
+        self.assertEqual(payload["tier"], "perfect")
+
     def test_same_day_syncs_each_count_toward_the_window(self):
         guide = {10: {"avg": 2.0, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}
         snapshot_owned_sale_averages(self.conn, synced_at="2026-12-24T08:00:00Z", guide=guide)
@@ -159,6 +176,70 @@ class CardPopularityTests(unittest.TestCase):
         ])
         self.assertEqual(payload["tier"], "none")
         self.assertEqual(payload["comparedSyncs"], 0)
+
+    def _sale_history(self, days, *, last_sale=True, extra_same_day_quiet=False):
+        snapshots = [{
+            "avg1": 1.0,
+            "avg7": 1.0,
+            "avg30": 1.0,
+            "syncedAt": "2026-12-01T08:00:00Z",
+        }]
+        price = 1.0
+        for offset in range(days):
+            price += 0.2
+            day = 2 + offset
+            snapshots.append({
+                "avg1": price,
+                "avg7": 1.0,
+                "avg30": 1.0,
+                "syncedAt": f"2026-12-{day:02d}T08:00:00Z",
+            })
+            if extra_same_day_quiet and offset == days - 2:
+                snapshots.append({
+                    "avg1": price,
+                    "avg7": 1.0,
+                    "avg30": 1.0,
+                    "syncedAt": f"2026-12-{day:02d}T16:00:00Z",
+                })
+        if not last_sale:
+            snapshots.append({
+                "avg1": price,
+                "avg7": 1.0,
+                "avg30": 1.0,
+                "syncedAt": f"2026-12-{2 + days:02d}T08:00:00Z",
+            })
+        return snapshots
+
+    def test_perfect_streak_needs_last_sync_sale_and_seven_days(self):
+        payload = popularity_from_snapshots(self._sale_history(7))
+        self.assertEqual(payload["tier"], "perfect")
+        self.assertEqual(payload["saleStreakDays"], 7)
+        self.assertTrue(payload["lastSaleInferred"])
+
+    def test_six_sale_days_stay_below_perfect(self):
+        payload = popularity_from_snapshots(self._sale_history(6))
+        self.assertNotEqual(payload["tier"], "perfect")
+        self.assertEqual(payload["saleStreakDays"], 6)
+
+    def test_perfect_streak_requires_the_last_sync_to_have_sold(self):
+        payload = popularity_from_snapshots(self._sale_history(7, last_sale=False))
+        self.assertNotEqual(payload["tier"], "perfect")
+        self.assertEqual(payload["saleStreakDays"], 0)
+        self.assertFalse(payload["lastSaleInferred"])
+
+    def test_same_day_quiet_sync_does_not_break_a_sale_day_streak(self):
+        payload = popularity_from_snapshots(
+            self._sale_history(7, extra_same_day_quiet=True),
+        )
+        self.assertEqual(payload["tier"], "perfect")
+        self.assertEqual(payload["saleStreakDays"], 7)
+
+    def test_perfect_tier_outranks_hot(self):
+        self.assertEqual(
+            popularity_tier(7, 8, last_sale_inferred=True, sale_streak_days=7),
+            "perfect",
+        )
+        self.assertEqual(popularity_tier(7, 8), "hot")
 
     def test_unchanged_sync_does_not_store_another_price_row(self):
         guide = {10: {"avg": 2.0, "avg1": 2.0, "avg7": 2.0, "avg30": 2.0, "trend": 2.0, "low": 1.5}}

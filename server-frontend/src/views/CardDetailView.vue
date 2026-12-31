@@ -17,7 +17,10 @@ import { formatEuro, formatSyncStamp } from "../utils/format";
 import {
   formatPopularityAverageChange,
   popularityChangeLabel,
+  popularityChartStartIndex,
   popularityHistoryPoints,
+  popularityPointsFrom,
+  popularityTodayAverage,
 } from "../utils/cardPopularity";
 import { priceStrategyDescription } from "../utils/priceStrategies";
 import {
@@ -94,6 +97,35 @@ const pendingPriceStrategy = ref("");
 const popularityChartPoints = computed(() =>
   popularityHistoryPoints(selectedPopularity.value?.history),
 );
+const chartStartIndex = ref(0);
+const popularityStatsPoints = computed(() =>
+  popularityPointsFrom(popularityChartPoints.value, chartStartIndex.value),
+);
+const todayAvg7 = computed(() =>
+  popularityTodayAverage(
+    popularityChartPoints.value,
+    "avg7",
+    selectedPopularity.value?.latest?.avg7,
+  ),
+);
+const todayAvg30 = computed(() =>
+  popularityTodayAverage(
+    popularityChartPoints.value,
+    "avg30",
+    selectedPopularity.value?.latest?.avg30,
+  ),
+);
+
+watch(
+  () => [selectedFinish.value, popularityChartPoints.value],
+  () => {
+    chartStartIndex.value = 0;
+  },
+);
+
+function onChartStartIndex(index) {
+  chartStartIndex.value = popularityChartStartIndex(popularityChartPoints.value, index);
+}
 const selectedFinishPurchaseValue = computed(() => {
   const summary = (card.value?.ownershipSummary || []).find(
     (row) => Number(row.finish) === Number(selectedFinish.value),
@@ -759,6 +791,10 @@ onUnmounted(() => {
                 v-if="selectedFinishOwned"
                 :points="popularityChartPoints"
                 :purchase-value="selectedFinishPurchaseValue"
+                :avg7="todayAvg7"
+                :avg30="todayAvg30"
+                :start-index="chartStartIndex"
+                @update:start-index="onChartStartIndex"
               />
               <div
                 v-else
@@ -770,7 +806,7 @@ onUnmounted(() => {
                   </p>
                 </div>
               </div>
-              <CardPriceSeriesStats :points="selectedFinishOwned ? popularityChartPoints : []" />
+              <CardPriceSeriesStats :points="selectedFinishOwned ? popularityStatsPoints : []" />
             </div>
             <div
               v-if="selectedFinishOwned && selectedPopularity?.recentChanges?.length"

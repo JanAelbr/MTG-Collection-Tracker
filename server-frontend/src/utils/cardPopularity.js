@@ -1,6 +1,7 @@
 import { formatEuro } from "./format";
 
 const TIER_LABELS = {
+  perfect: "Perfect streak",
   hot: "Hot",
   active: "Active",
   occasional: "Occasional",
@@ -9,6 +10,11 @@ const TIER_LABELS = {
 };
 
 export const POPULARITY_RATING_LEGEND = [
+  {
+    tier: "perfect",
+    label: TIER_LABELS.perfect,
+    detail: "The last sync inferred a sale, and sales were inferred on 7 or more days in a row.",
+  },
   {
     tier: "hot",
     label: TIER_LABELS.hot,
@@ -49,7 +55,7 @@ export function popularityTierLabel(cardOrPopularity) {
 
 export function popularityFlameCount(cardOrPopularity) {
   const tier = popularityTier(cardOrPopularity);
-  if (tier === "hot") {
+  if (tier === "perfect" || tier === "hot") {
     return 3;
   }
   if (tier === "active") {
@@ -92,6 +98,11 @@ export function popularityTooltip(cardOrPopularity) {
   const label = TIER_LABELS[tier];
   if (tier === "none") {
     return `${label} · need two Cardmarket price syncs to infer sales.`;
+  }
+  if (tier === "perfect") {
+    const streak = Number(popularity?.saleStreakDays) || 0;
+    const dayWord = streak === 1 ? "day" : "days";
+    return `${label} · last sync sold, with sales inferred on ${streak} ${dayWord} in a row. Inferred from Cardmarket; sales volume is not published.`;
   }
   const saleCount = Number(popularity?.saleCount) || 0;
   const compared = Number(popularity?.comparedSyncs) || 0;
@@ -155,6 +166,8 @@ export function popularityHistoryPoints(history) {
       syncedAt: point?.syncedAt,
       saleInferred: Boolean(point?.saleInferred),
       avg1,
+      avg7: chartMetric(point?.avg7),
+      avg30: chartMetric(point?.avg30),
       low: chartMetric(point?.low),
       trend: chartMetric(point?.trend),
       value: avg1,
@@ -179,10 +192,63 @@ export function popularityHistoryPoints(history) {
   return collapsed;
 }
 
+export function popularityChartStartIndex(points, startIndex) {
+  const length = Array.isArray(points) ? points.length : 0;
+  if (!length) {
+    return 0;
+  }
+  const index = Number(startIndex);
+  if (!Number.isInteger(index) || index < 0) {
+    return 0;
+  }
+  return Math.min(index, length - 1);
+}
+
+export function popularityPointsFrom(points, startIndex) {
+  const list = Array.isArray(points) ? points : [];
+  return list.slice(popularityChartStartIndex(list, startIndex));
+}
+
+export function nextPopularityChartStart(points, currentStart, clickedIndex) {
+  const length = Array.isArray(points) ? points.length : 0;
+  if (!length) {
+    return 0;
+  }
+  const clicked = Number(clickedIndex);
+  const start = popularityChartStartIndex(points, currentStart);
+  if (!Number.isInteger(clicked) || clicked < 0 || clicked >= length) {
+    return start;
+  }
+  if (clicked === start && start > 0) {
+    return 0;
+  }
+  return clicked;
+}
+
+export function popularityTodayAverage(points, key, latestValue) {
+  const latest = chartMetric(latestValue);
+  if (latest != null) {
+    return latest;
+  }
+  const list = Array.isArray(points) ? points : [];
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const value = chartMetric(list[index]?.[key]);
+    if (value != null) {
+      return value;
+    }
+  }
+  return null;
+}
+
 export function popularityDetailSummary(popularity) {
   const tier = popularityTier(popularity);
   if (!tier || tier === "none") {
     return "Need two Cardmarket price syncs before sales can be inferred.";
+  }
+  if (tier === "perfect") {
+    const streak = Number(popularity?.saleStreakDays) || 0;
+    const dayWord = streak === 1 ? "day" : "days";
+    return `${TIER_LABELS[tier]} · last sync sold, with sales inferred on ${streak} ${dayWord} in a row.`;
   }
   const saleCount = Number(popularity?.saleCount) || 0;
   const compared = Number(popularity?.comparedSyncs) || 0;

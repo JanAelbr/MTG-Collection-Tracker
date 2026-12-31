@@ -5970,6 +5970,20 @@ button.price-sync-movers-item.is-down.is-open {
   margin-left: 0;
 }
 
+.card-popularity-badge.is-perfect {
+  height: 18px;
+}
+
+.card-popularity-badge.is-perfect .card-popularity-badge-icon {
+  width: 16px;
+  height: 16px;
+  margin-left: -4px;
+}
+
+.card-popularity-badge.is-perfect .card-popularity-badge-icon:first-child {
+  margin-left: 0;
+}
+
 .card-popularity-badge.is-hot {
   color: #c62828;
 }
@@ -8488,7 +8502,7 @@ button.card-variant {
 
 .display-popularity-legend li {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 52px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
   font-size: 13px;
@@ -8512,6 +8526,23 @@ button.card-variant {
 
 .display-popularity-legend .card-popularity-badge-icon:first-child {
   margin-left: 0;
+}
+
+.display-popularity-legend .card-popularity-badge.is-perfect {
+  height: 22px;
+}
+
+.display-popularity-legend .card-popularity-badge.is-perfect .card-popularity-badge-icon {
+  width: 18px;
+  height: 18px;
+  margin-left: -5px;
+}
+
+.display-popularity-legend li.is-perfect strong {
+  background: linear-gradient(90deg, #ff1744, #ff9100, #00c853, #2979ff, #d500f9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .display-popularity-legend-empty {

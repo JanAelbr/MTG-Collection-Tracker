@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from lib.db import is_attached_table, table_exists
 from util.card_finishes import FINISH_ETCHED, FINISH_FOIL, card_price_key
@@ -11,8 +11,9 @@ from util.cardmarket_urls import cardmarket_url_for_finish
 
 MAX_SALE_SNAPSHOT_SYNCS = 50
 SALE_PRICE_EPSILON = 0.005
+PERFECT_STREAK_DAYS = 7
 SNAPSHOT_METRIC_KEYS = ("avg", "avg1", "avg7", "avg30", "trend", "low")
-_TIER_RANK = {"none": 0, "quiet": 1, "occasional": 2, "active": 3, "hot": 4}
+_TIER_RANK = {"none": 0, "quiet": 1, "occasional": 2, "active": 3, "hot": 4, "perfect": 5}
 
 CARD_SALE_SNAPSHOTS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS card_sale_snapshots (
@@ -320,9 +321,43 @@ def sale_inferred(previous: dict, current: dict) -> bool:
     return has_sale_avg and sale_averages_changed(previous, current)
 
 
-def popularity_tier(sale_count: int, compared_syncs: int) -> str:
+def snapshot_local_day(synced_at) -> date | None:
+    text = str(synced_at or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        stamp = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone().date()
+
+
+def sale_streak_days(sale_days: set, last_day, *, last_sale_inferred: bool) -> int:
+    if not last_sale_inferred or last_day is None:
+        return 0
+    streak = 0
+    day = last_day
+    while day in sale_days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+def popularity_tier(
+    sale_count: int,
+    compared_syncs: int,
+    *,
+    last_sale_inferred: bool = False,
+    sale_streak_days: int = 0,
+) -> str:
     if compared_syncs <= 0:
         return "none"
+    if last_sale_inferred and sale_streak_days >= PERFECT_STREAK_DAYS:
+        return "perfect"
     if sale_count <= 0:
         return "quiet"
     rate = sale_count / compared_syncs
@@ -690,14 +725,20 @@ def popularity_from_snapshots(snapshots: list[dict], *, include_changes: bool = 
     compared = max(0, len(ordered) - 1)
     sale_count = 0
     last_sale_at = None
+    last_sale_inferred = False
+    sale_days = set()
     changes = []
     for index in range(1, len(ordered)):
         previous = ordered[index - 1]
         current = ordered[index]
         inferred = sale_inferred(previous, current)
+        last_sale_inferred = inferred
         if inferred:
             sale_count += 1
             last_sale_at = current.get("syncedAt")
+            sale_day = snapshot_local_day(current.get("syncedAt"))
+            if sale_day is not None:
+                sale_days.add(sale_day)
         if include_changes:
             changes.append({
                 "syncedAt": current.get("syncedAt"),
@@ -711,12 +752,24 @@ def popularity_from_snapshots(snapshots: list[dict], *, include_changes: bool = 
                 "low": current.get("low"),
                 "trend": current.get("trend"),
             })
+    streak_days = sale_streak_days(
+        sale_days,
+        snapshot_local_day(ordered[-1].get("syncedAt")) if ordered else None,
+        last_sale_inferred=last_sale_inferred,
+    )
     payload = {
-        "tier": popularity_tier(sale_count, compared),
+        "tier": popularity_tier(
+            sale_count,
+            compared,
+            last_sale_inferred=last_sale_inferred,
+            sale_streak_days=streak_days,
+        ),
         "saleCount": sale_count,
         "comparedSyncs": compared,
         "observedSyncs": len(ordered),
         "lastSaleAt": last_sale_at,
+        "lastSaleInferred": last_sale_inferred,
+        "saleStreakDays": streak_days,
     }
     if include_changes:
         history = []

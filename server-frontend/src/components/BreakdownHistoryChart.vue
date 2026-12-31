@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { chartTooltipBox, placeChartTooltip } from "../utils/chartTooltip";
 import { formatPercentChange } from "../utils/format";
 import {
   formatHistoryAxisValue,
@@ -47,6 +48,8 @@ const plotHeight = computed(() => Math.max(1, height.value - padding.value.top -
 const hoveredIndex = ref(null);
 const plotRef = ref(null);
 const svgRef = ref(null);
+const tooltipRef = ref(null);
+const tooltipTick = ref(0);
 const baselineIndex = ref(0);
 const defaultBaselineIndex = computed(() => (
   historyDefaultBaselineIndex(props.series, props.dates.length)
@@ -86,13 +89,27 @@ function clearHover() {
   hoveredIndex.value = null;
 }
 
+function bumpTooltip() {
+  tooltipTick.value += 1;
+}
+
+watch(hoveredIndex, async (value) => {
+  if (value == null) {
+    return;
+  }
+  await nextTick();
+  bumpTooltip();
+});
+
 onMounted(() => {
   window.addEventListener("scroll", clearHover, true);
+  window.addEventListener("resize", bumpTooltip);
 });
 
 onBeforeUnmount(() => {
   plotObserver?.disconnect();
   window.removeEventListener("scroll", clearHover, true);
+  window.removeEventListener("resize", bumpTooltip);
 });
 
 watch(
@@ -402,28 +419,22 @@ const hoveredDay = computed(() => {
 });
 
 function tooltipPlacement(day) {
+  tooltipTick.value;
   const svg = svgRef.value;
   if (!svg || !day) {
     return null;
   }
   const rect = svg.getBoundingClientRect();
-  const x = rect.left + (day.x / width.value) * rect.width;
-  const y = rect.top + (day.y / height.value) * rect.height;
-  const margin = 12;
-  const estimatedWidth = 220;
   const estimatedHeight = 56 + (day.rows?.length || 1) * 36;
-  const preferAbove = y - estimatedHeight - margin > margin;
-  let translateX = "-50%";
-  if (x - estimatedWidth / 2 < margin) {
-    translateX = "0";
-  } else if (x + estimatedWidth / 2 > window.innerWidth - margin) {
-    translateX = "-100%";
-  }
-  const translateY = preferAbove ? "calc(-100% - 10px)" : "12px";
+  const placed = placeChartTooltip({
+    anchorX: rect.left + (day.x / width.value) * rect.width,
+    anchorY: rect.top + (day.y / height.value) * rect.height,
+    ...chartTooltipBox(tooltipRef.value, 220, estimatedHeight),
+  });
   return {
-    left: `${Math.round(x)}px`,
-    top: `${Math.round(y)}px`,
-    transform: `translate(${translateX}, ${translateY})`,
+    left: `${placed.left}px`,
+    top: `${placed.top}px`,
+    transform: "none",
   };
 }
 
@@ -554,6 +565,7 @@ const tooltipStyle = computed(() => {
       <Teleport to="body">
         <div
           v-if="hoveredDay"
+          ref="tooltipRef"
           class="breakdown-history-tooltip"
           :style="tooltipStyle"
         >
