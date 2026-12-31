@@ -1,5 +1,5 @@
 /** Pinned release from https://github.com/Investigamer/mtg-vectors */
-const MTG_VECTORS_VERSION = "v0.9.1%2B20260707";
+const MTG_VECTORS_VERSION = "v0.9.1%2B20261231";
 const MTG_VECTORS_CDN = `https://cdn.jsdelivr.net/gh/Investigamer/mtg-vectors@${MTG_VECTORS_VERSION}/svg/optimized/set`;
 
 /** Set code -> symbol code (from data/set/routes.yml). */

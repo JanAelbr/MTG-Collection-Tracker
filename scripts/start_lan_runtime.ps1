@@ -27,7 +27,7 @@ if (-not (Test-Path $Python)) {
     throw "Project venv not found at $Python. Create .venv and pip install -r requirements.txt."
 }
 
-& $Python -m pip install -q "cryptography>=42.0.0"
+& $Python -m pip install -q "cryptography>=51.0.1"
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to install runtime Python dependencies"
 }

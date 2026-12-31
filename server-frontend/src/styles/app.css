@@ -2097,7 +2097,7 @@ body {
   background: #333;
 }
 
-.storage-color-filter-btn.active :deep(.mana-symbol) {
+.storage-color-filter-btn.active .mana-symbol {
   filter: none;
 }
 

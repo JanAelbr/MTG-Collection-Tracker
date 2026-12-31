@@ -74,7 +74,7 @@ See **[docs/frontend.md](docs/frontend.md)** for the Vue app, PWA, navigation, a
 ## Requirements
 
 - Python 3.10+
-- **Node.js 22 LTS** (for building the frontend; see [docs/frontend.md](docs/frontend.md))
+- **Node.js 22.12+** (for building the frontend; see [docs/frontend.md](docs/frontend.md))
 - internet access for Scryfall and Cardmarket requests
 
 ### Installation

@@ -156,6 +156,7 @@ export function popularityHistoryPoints(history) {
       saleInferred: Boolean(point?.saleInferred),
       avg1,
       low: chartMetric(point?.low),
+      trend: chartMetric(point?.trend),
       value: avg1,
     };
   });
@@ -167,6 +168,7 @@ export function popularityHistoryPoints(history) {
       && localDayKey(previous.syncedAt) === localDayKey(point.syncedAt)
       && sameChartValue(previous.avg1, point.avg1)
       && sameChartValue(previous.low, point.low)
+      && sameChartValue(previous.trend, point.trend)
       && previous.saleInferred === point.saleInferred
     ) {
       collapsed[collapsed.length - 1] = point;

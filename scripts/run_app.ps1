@@ -47,7 +47,7 @@ Start-Sleep -Seconds 1
 
 if ($Lan) {
     # Prefer HTTPS on LAN so phones don't hit mixed-content / insecure-origin limits.
-    & $Python -m pip install -q "cryptography>=42.0.0"
+    & $Python -m pip install -q "cryptography>=51.0.1"
     $tlsOut = & $Python (Join-Path $Scripts "ensure_lan_tls.py") --dir (Join-Path $Root "data\lan_tls")
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to create LAN TLS certificate"

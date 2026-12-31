@@ -16,6 +16,7 @@ const plotRef = ref(null);
 const hiddenSeries = ref({
   avg1: false,
   low: false,
+  trend: false,
   purchase: false,
 });
 
@@ -29,8 +30,9 @@ const plotted = computed(() =>
       ...point,
       avg1: metricValue(point.avg1 ?? point.value),
       low: metricValue(point.low),
+      trend: metricValue(point.trend),
     }))
-    .filter((point) => point.avg1 != null || point.low != null),
+    .filter((point) => point.avg1 != null || point.low != null || point.trend != null),
 );
 
 const boughtValue = computed(() => {
@@ -65,6 +67,9 @@ const chart = computed(() => {
     if (seriesVisible("low") && point.low != null) {
       values.push(point.low);
     }
+    if (seriesVisible("trend") && point.trend != null) {
+      values.push(point.trend);
+    }
   }
   if (!plotted.value.length) {
     return null;
@@ -76,7 +81,8 @@ const chart = computed(() => {
     values.push(0);
   }
   const max = Math.max(...values);
-  const { yMin, yMax, ticks: yTicks, digits } = euroChartAxis(max);
+  const min = Math.min(...values);
+  const { yMin, yMax, ticks: yTicks, digits } = euroChartAxis(max, min);
   const yLabels = yTicks.map((tick) => formatAxisEuro(tick, digits));
   const left = Math.max(
     padding.left,
@@ -90,23 +96,30 @@ const chart = computed(() => {
     const x = left + (index / lastIndex) * plotWidth;
     const avg1Y = point.avg1 == null ? null : yFor(point.avg1);
     const lowY = point.low == null ? null : yFor(point.low);
+    const trendY = point.trend == null ? null : yFor(point.trend);
     return {
       ...point,
       x,
       avg1Y,
       lowY,
+      trendY,
       y: (seriesVisible("avg1") ? avg1Y : null)
         ?? (seriesVisible("low") ? lowY : null)
+        ?? (seriesVisible("trend") ? trendY : null)
         ?? (seriesVisible("purchase") && boughtValue.value != null ? yFor(boughtValue.value) : null)
         ?? avg1Y
-        ?? lowY,
+        ?? lowY
+        ?? trendY,
     };
   });
   const midIndex = coords.length > 2 ? Math.round((coords.length - 1) / 2) : -1;
+  const trendLine = lineFrom(coords, "trend");
   return {
     coords,
     avg1Line: lineFrom(coords, "avg1"),
     lowLine: lineFrom(coords, "low"),
+    trendLine,
+    hasTrend: Boolean(trendLine),
     purchaseValue: boughtValue.value,
     purchaseY: boughtValue.value == null ? null : yFor(boughtValue.value),
     left,
@@ -176,8 +189,8 @@ const tooltipStyle = computed(() => {
         class="card-popularity-chart-svg"
         :viewBox="`0 0 ${width} ${height}`"
         role="img"
-        :aria-label="chart.purchaseY != null
-          ? 'Avg 1 day, Low, and purchase price across recent price syncs'
+        :aria-label="chart.hasTrend || chart.purchaseY != null
+          ? 'Avg 1 day, Low, Trend, and purchase price across recent price syncs'
           : 'Avg 1 day and Low across recent price syncs'"
       >
         <line
@@ -199,6 +212,12 @@ const tooltipStyle = computed(() => {
         >
           {{ tick.label }}
         </text>
+        <polyline
+          v-if="chart.trendLine && seriesVisible('trend')"
+          class="card-popularity-chart-trend-line"
+          fill="none"
+          :points="chart.trendLine"
+        />
         <line
           v-if="chart.purchaseY != null && seriesVisible('purchase')"
           class="card-popularity-chart-purchase-line"
@@ -279,6 +298,7 @@ const tooltipStyle = computed(() => {
       >
         <strong v-if="seriesVisible('avg1') && hovered.avg1 != null">Avg 1 day {{ formatEuro(hovered.avg1) }}</strong>
         <span v-if="seriesVisible('low') && hovered.low != null">Low {{ formatEuro(hovered.low) }}</span>
+        <span v-if="seriesVisible('trend') && hovered.trend != null">Trend {{ formatEuro(hovered.trend) }}</span>
         <span v-if="seriesVisible('purchase') && chart.purchaseValue != null">Bought {{ formatEuro(chart.purchaseValue) }}</span>
         <span>{{ formatSyncDate(hovered.syncedAt) }}</span>
         <span v-if="seriesVisible('avg1') && hovered.saleInferred">Sale inferred</span>
@@ -315,6 +335,17 @@ const tooltipStyle = computed(() => {
       >
         <span class="card-popularity-chart-swatch is-low" />
         Low
+      </button>
+      <button
+        v-if="chart.hasTrend"
+        type="button"
+        class="card-popularity-chart-legend-item"
+        :class="{ 'is-hidden': !seriesVisible('trend') }"
+        :aria-pressed="seriesVisible('trend') ? 'true' : 'false'"
+        @click="toggleSeries('trend')"
+      >
+        <span class="card-popularity-chart-swatch is-trend" />
+        Trend
       </button>
       <button
         v-if="chart.purchaseY != null"

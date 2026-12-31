@@ -19,34 +19,55 @@ function roundTick(value, digits) {
   return Number(Number(value).toFixed(digits));
 }
 
+function floorTick(value, digits) {
+  const factor = 10 ** digits;
+  return roundTick(Math.floor((Number(value) + 1e-10) * factor) / factor, digits);
+}
+
 export function axisDecimalPlaces(maxValue) {
   return Math.max(Number(maxValue) || 0, 0) < 10 ? 2 : 1;
 }
 
-function axisMaxForStep(padded, max, step) {
-  let yMax = Math.ceil((padded - Number.EPSILON) / step) * step;
+function minStepForDigits(digits) {
+  return 10 ** -digits;
+}
+
+function axisBounds(max, anchorMin, step, digits) {
+  const yMin = anchorMin > 0
+    ? Math.max(0, roundTick(anchorMin - step, Math.max(digits, 2)))
+    : 0;
+  let yMax = yMin + Math.ceil(((max - yMin) - Number.EPSILON) / step) * step;
   if (yMax <= max) {
     yMax += step;
   }
-  return yMax;
+  return {
+    yMin: roundTick(yMin, Math.max(digits, 2)),
+    yMax: roundTick(yMax, Math.max(digits, 2)),
+  };
 }
 
-function tickCountForStep(padded, max, step) {
-  return Math.round(axisMaxForStep(padded, max, step) / step) + 1;
+function tickCountForStep(max, anchorMin, step, digits) {
+  const { yMin, yMax } = axisBounds(max, anchorMin, step, digits);
+  return Math.round((yMax - yMin) / step) + 1;
 }
 
-function chooseAxisStep(padded, max) {
-  let step = niceStep(padded / 4);
-  while (tickCountForStep(padded, max, step) > 7) {
+function chooseAxisStep(max, anchorMin, digits) {
+  const minStep = minStepForDigits(digits);
+  const span = Math.max(max - anchorMin, minStep);
+  let step = Math.max(niceStep(span / 4), minStep);
+  while (tickCountForStep(max, anchorMin, step, digits) > 7) {
     const next = niceStep(step * 2);
     if (next <= step) {
       break;
     }
     step = next;
   }
-  while (tickCountForStep(padded, max, step) < 5) {
-    const next = niceStep(step / 2);
-    if (next >= step || next < 0.01) {
+  while (tickCountForStep(max, anchorMin, step, digits) < 5) {
+    let next = Math.max(niceStep(step / 2), minStep);
+    if (next >= step) {
+      next = Math.max(floorTick(step / 2, digits), minStep);
+    }
+    if (next >= step) {
       break;
     }
     step = next;
@@ -54,18 +75,20 @@ function chooseAxisStep(padded, max) {
   return step;
 }
 
-export function euroChartAxis(maxValue) {
+export function euroChartAxis(maxValue, minValue = 0) {
   const max = Math.max(Number(maxValue) || 0, 0);
+  const rawMin = Math.max(Number(minValue) || 0, 0);
   const digits = axisDecimalPlaces(max);
-  const padded = max > 0 ? max * 1.12 : 0.02;
-  const step = chooseAxisStep(padded, max);
-  const yMax = roundTick(axisMaxForStep(padded, max, step), Math.max(digits, 2));
+  const dataMin = rawMin > 0 ? Math.min(rawMin, max || rawMin) : 0;
+  const anchorMin = dataMin > 0 ? floorTick(dataMin, digits) : 0;
+  const step = chooseAxisStep(max, anchorMin, digits);
+  const { yMin, yMax } = axisBounds(max, anchorMin, step, digits);
   const ticks = [];
-  for (let value = yMax; value > step / 2; value -= step) {
+  for (let value = yMax; value > yMin + step / 2; value -= step) {
     ticks.push(roundTick(value, Math.max(digits, 2)));
   }
-  ticks.push(0);
-  return { yMin: 0, yMax, ticks, digits };
+  ticks.push(yMin);
+  return { yMin, yMax, ticks, digits };
 }
 
 export function formatAxisEuro(value, digits = axisDecimalPlaces(value)) {
