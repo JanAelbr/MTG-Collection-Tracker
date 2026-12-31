@@ -445,7 +445,7 @@ async function onSetsChanged(event) {
         await loadCards();
       }
       if (isTableView.value) {
-        await managerTable.loadCards();
+        await reloadManagerTable();
       }
     }
     return;
@@ -453,9 +453,20 @@ async function onSetsChanged(event) {
   if (isAllView.value) {
     await loadCards();
     if (isTableView.value) {
-      await managerTable.loadCards();
+      await reloadManagerTable();
     }
   }
+}
+
+function tableSortNeedsFullSet() {
+  return !(allCardsSort.value === "number" && allCardsSortDir.value === "asc");
+}
+
+async function ensureManagerTableSortScope() {
+  if (!isTableView.value || !tableSortNeedsFullSet()) {
+    return;
+  }
+  await managerTable.loadAllPages();
 }
 
 async function reloadManagerTable() {
@@ -464,6 +475,7 @@ async function reloadManagerTable() {
     return;
   }
   await managerTable.loadCards();
+  await ensureManagerTableSortScope();
 }
 
 function collectionStatsParams() {
@@ -566,7 +578,7 @@ async function onArtStyleRulesSaved(result) {
   invalidateAllViewScope();
   await loadCards();
   if (isTableView.value) {
-    await managerTable.loadCards();
+    await reloadManagerTable();
   }
 }
 
@@ -935,6 +947,7 @@ function onTableSort(field) {
   }
   storeAllCardsSort(allCardsSort.value, allCardsSortDir.value);
   pushCollectionRoute();
+  ensureManagerTableSortScope();
 }
 
 function setOwnedFilter(value) {
@@ -1390,6 +1403,8 @@ watch(
     }
     if (allCardsSort.value !== prevSort && !isTableView.value) {
       loadCards();
+    } else if (isTableView.value) {
+      ensureManagerTableSortScope();
     }
   },
 );
@@ -1409,6 +1424,8 @@ watch(
     }
     if (allCardsSortDir.value !== prevDir && !isTableView.value) {
       loadCards();
+    } else if (isTableView.value) {
+      ensureManagerTableSortScope();
     }
   },
 );
@@ -1504,7 +1521,7 @@ onMounted(async () => {
   } else {
     await loadCards();
     if (isTableView.value) {
-      await managerTable.loadCards();
+      await reloadManagerTable();
     }
   }
   collectionHydrated.value = true;

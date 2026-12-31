@@ -152,6 +152,40 @@ function sameChartValue(left, right) {
   return Math.abs(Number(left) - Number(right)) < 0.005;
 }
 
+function chartSeriesValue(point, key) {
+  if (key === "avg1") {
+    return chartMetric(point?.avg1 ?? point?.value);
+  }
+  return chartMetric(point?.[key]);
+}
+
+/** Keep orbs at the start and end of a flat run; hide unchanged in-between days. */
+export function showChartSeriesOrb(points, index, key) {
+  const list = Array.isArray(points) ? points : [];
+  const value = chartSeriesValue(list[index], key);
+  if (value == null) {
+    return false;
+  }
+  let previous = null;
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    previous = chartSeriesValue(list[cursor], key);
+    if (previous != null) {
+      break;
+    }
+  }
+  let next = null;
+  for (let cursor = index + 1; cursor < list.length; cursor += 1) {
+    next = chartSeriesValue(list[cursor], key);
+    if (next != null) {
+      break;
+    }
+  }
+  if (previous == null || next == null) {
+    return true;
+  }
+  return !sameChartValue(value, previous) || !sameChartValue(value, next);
+}
+
 function chartMetric(value) {
   if (value == null || Number.isNaN(Number(value))) {
     return null;

@@ -20,6 +20,7 @@ describe("collectionSort", () => {
     expect(normalizeCollectionSort("rarity")).toBe("rarity");
     expect(normalizeCollectionSort("power")).toBe("power");
     expect(normalizeCollectionSort("toughness")).toBe("toughness");
+    expect(normalizeCollectionSort("popularity")).toBe("popularity");
     expect(normalizeCollectionSort("set", { allowSet: true })).toBe("set");
     expect(normalizeCollectionSort("set")).toBe("value");
     expect(normalizeCollectionSort("nope")).toBe("value");
@@ -29,6 +30,20 @@ describe("collectionSort", () => {
     expect(defaultCollectionSortDir("power")).toBe("desc");
     expect(defaultCollectionSortDir("toughness")).toBe("desc");
     expect(defaultCollectionSortDir("value")).toBe("desc");
+    expect(defaultCollectionSortDir("popularity")).toBe("desc");
+  });
+
+  it("sorts by popularity then value, and reverses both", () => {
+    const ranked = [
+      { name: "Quiet cheap", setCode: "LTR", collectorNumber: "1", finish: 0, currentValue: 1, popularity: { tier: "quiet" } },
+      { name: "Hot cheap", setCode: "LTR", collectorNumber: "2", finish: 0, currentValue: 2, popularity: { tier: "hot" } },
+      { name: "Hot pricey", setCode: "LTR", collectorNumber: "3", finish: 0, currentValue: 9, popularity: { tier: "hot" } },
+      { name: "Perfect", setCode: "LTR", collectorNumber: "4", finish: 0, currentValue: 3, popularity: { tier: "perfect" } },
+    ];
+    expect(sortCollectionCards(ranked, { sort: "popularity", dir: "desc" }).map((card) => card.name))
+      .toEqual(["Perfect", "Hot pricey", "Hot cheap", "Quiet cheap"]);
+    expect(sortCollectionCards(ranked, { sort: "popularity", dir: "asc" }).map((card) => card.name))
+      .toEqual(["Quiet cheap", "Hot cheap", "Hot pricey", "Perfect"]);
   });
 
   it("sorts by value descending by default", () => {

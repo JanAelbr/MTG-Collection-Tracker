@@ -140,6 +140,19 @@ describe("useManagerSetTable helpers", () => {
     expect(desc.map((card) => card.name)).toEqual(["Pricey", "Cheap", "Unknown"]);
   });
 
+  it("sorts by popularity then value, and reverses both", () => {
+    const cards = [
+      { collectorNumber: "1", name: "Quiet cheap", popularity: { tier: "quiet" }, valuesByStrategy: { trend: 1 } },
+      { collectorNumber: "2", name: "Hot cheap", popularity: { tier: "hot" }, valuesByStrategy: { trend: 2 } },
+      { collectorNumber: "3", name: "Hot pricey", popularity: { tier: "hot" }, valuesByStrategy: { trend: 9 } },
+      { collectorNumber: "4", name: "Perfect", popularity: { tier: "perfect" }, valuesByStrategy: { trend: 3 } },
+    ];
+    expect(sortManagerCards(cards, { sort: "popularity", sortDir: "desc", priceStrategy: "trend" }).map((card) => card.name))
+      .toEqual(["Perfect", "Hot pricey", "Hot cheap", "Quiet cheap"]);
+    expect(sortManagerCards(cards, { sort: "popularity", sortDir: "asc", priceStrategy: "trend" }).map((card) => card.name))
+      .toEqual(["Quiet cheap", "Hot cheap", "Hot pricey", "Perfect"]);
+  });
+
   it("sorts cards by name, number, and art style", () => {
     const cards = [
       { collectorNumber: "10", name: "Zebra", artStyle: "Showcase" },

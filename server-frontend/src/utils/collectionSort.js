@@ -15,7 +15,22 @@ export const COLLECTION_SORT_FIELDS = new Set([
   "rarity",
   "power",
   "toughness",
+  "popularity",
 ]);
+
+const POPULARITY_TIER_RANK = {
+  none: 0,
+  quiet: 1,
+  occasional: 2,
+  active: 3,
+  hot: 4,
+  perfect: 5,
+};
+
+function popularitySortRank(card) {
+  const tier = String(card?.popularity?.tier || "").trim().toLowerCase();
+  return POPULARITY_TIER_RANK[tier] ?? 0;
+}
 
 export function defaultCollectionSortDir(sort) {
   if (
@@ -119,6 +134,15 @@ export function compareCollectionCards(left, right, { sort = "value", dir = "des
     );
     const leftValue = leftRank === -1 ? 99 : leftRank;
     const rightValue = rightRank === -1 ? 99 : rightRank;
+    primary = ascending ? leftValue - rightValue : rightValue - leftValue;
+  } else if (normalizedSort === "popularity") {
+    const rankDiff = popularitySortRank(left) - popularitySortRank(right);
+    primary = ascending ? rankDiff : -rankDiff;
+    if (primary !== 0) {
+      return primary;
+    }
+    const leftValue = left?.currentValue ?? Number.NEGATIVE_INFINITY;
+    const rightValue = right?.currentValue ?? Number.NEGATIVE_INFINITY;
     primary = ascending ? leftValue - rightValue : rightValue - leftValue;
   } else if (normalizedSort === "power" || normalizedSort === "toughness") {
     const leftStat = parseNumericStat(left?.[normalizedSort]);

@@ -145,6 +145,7 @@ const sortableColumns = [
   { field: "name", label: "Card" },
   { field: "artStyle", label: "Art Style" },
   { field: "value", label: "Price" },
+  { field: "popularity", label: "Popularity" },
 ];
 
 function sortIndicator(field) {
@@ -321,7 +322,6 @@ onBeforeUnmount(disconnectLoadMoreObserver);
                   <RouterLink :to="cardRoute(row.card)" class="reports-card-link">
                     {{ row.card.name }}
                   </RouterLink>
-                  <CardPopularityBadge :card="row.card" />
                 </span>
               </CardPreview>
             </td>
@@ -354,6 +354,13 @@ onBeforeUnmount(disconnectLoadMoreObserver);
                   ✓
                 </span>
               </div>
+            </td>
+            <td
+              v-if="row.isFirstFinishRow"
+              :rowspan="row.finishRowCount"
+              class="manager-table-grouped-cell"
+            >
+              <CardPopularityBadge :card="row.card" />
             </td>
             <td class="manager-finish-label-cell">{{ finishLabel(row.finish) }}</td>
             <td class="manager-copy-count-cell">

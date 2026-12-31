@@ -10,7 +10,16 @@ import {
 } from "../utils/finishes";
 import { valueForStrategy } from "../utils/priceStrategies";
 
-export const MANAGER_TABLE_SORT_FIELDS = new Set(["number", "name", "artStyle", "value"]);
+export const MANAGER_TABLE_SORT_FIELDS = new Set(["number", "name", "artStyle", "value", "popularity"]);
+
+const POPULARITY_TIER_RANK = {
+  none: 0,
+  quiet: 1,
+  occasional: 2,
+  active: 3,
+  hot: 4,
+  perfect: 5,
+};
 
 const MAX_OWNED_COPIES = 99;
 const MANAGEABLE_FINISHES = [FINISH_NONFOIL, FINISH_FOIL, FINISH_ETCHED];
@@ -207,7 +216,12 @@ export function compareManagerCardPrices(left, right, strategyId = "trend") {
 }
 
 export function defaultManagerTableSortDir(sort) {
-  return sort === "value" ? "desc" : "asc";
+  return sort === "value" || sort === "popularity" ? "desc" : "asc";
+}
+
+export function popularitySortRank(card) {
+  const tier = String(card?.popularity?.tier || "").trim().toLowerCase();
+  return POPULARITY_TIER_RANK[tier] ?? 0;
 }
 
 export function normalizeManagerTableSort(sort) {
@@ -238,6 +252,27 @@ function compareManagerCards(left, right, sort, priceStrategy, ascending) {
     const diff = leftValue - rightValue;
     return ascending ? diff : -diff;
   }
+  if (sort === "popularity") {
+    const rankDiff = popularitySortRank(left) - popularitySortRank(right);
+    if (rankDiff !== 0) {
+      return ascending ? rankDiff : -rankDiff;
+    }
+    const leftValue = managerCardPrice(left, priceStrategy);
+    const rightValue = managerCardPrice(right, priceStrategy);
+    const leftMissing = leftValue == null;
+    const rightMissing = rightValue == null;
+    if (leftMissing && rightMissing) {
+      return 0;
+    }
+    if (leftMissing) {
+      return 1;
+    }
+    if (rightMissing) {
+      return -1;
+    }
+    const diff = leftValue - rightValue;
+    return ascending ? diff : -diff;
+  }
   return compareCollectorNumbers(left.collectorNumber, right.collectorNumber);
 }
 
@@ -247,7 +282,7 @@ export function sortManagerCards(cards = [], { sort = "number", sortDir = "asc",
   return [...cards].sort((left, right) => {
     const primary = compareManagerCards(left, right, normalizedSort, priceStrategy, ascending);
     if (primary !== 0) {
-      if (normalizedSort === "value") {
+      if (normalizedSort === "value" || normalizedSort === "popularity") {
         return primary;
       }
       return ascending ? primary : -primary;

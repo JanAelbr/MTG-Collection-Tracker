@@ -12,7 +12,9 @@ from api.services.pricing_service import (
 from lib.run_log import get_logger
 from report.card_detail_data import collector_sort_key
 from report.serialize_helpers import deck_card_display_name, str_or_empty
+from util.card_finishes import card_price_key
 from util.card_metadata import card_image_fields, card_metadata_api
+from util.card_popularity import load_popularity_map, popularity_from_snapshots
 from util.set_catalog import load_set_display_names
 
 log = get_logger(__name__)
@@ -475,6 +477,11 @@ def list_location_cards(
             card["finish"],
         ),
     )
+    popularity_map = load_popularity_map(conn)
+    for card in cards:
+        card["owned"] = True
+        key = card_price_key(card["setCode"], card["collectorNumber"], card["finish"])
+        card["popularity"] = popularity_map.get(key) or popularity_from_snapshots([])
     return {
         "location": get_location(conn, slug),
         "cards": cards,

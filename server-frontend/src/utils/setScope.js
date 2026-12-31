@@ -33,7 +33,7 @@ export function collectionScopeFromRoute(route) {
   };
 }
 
-const ALL_CARDS_SORT_FIELDS = new Set(["number", "value", "name", "artStyle"]);
+const ALL_CARDS_SORT_FIELDS = new Set(["number", "value", "name", "artStyle", "popularity"]);
 const SEARCH_SORT_FIELDS = new Set(["newest", "name", "value", "cmc", "rarity", "power", "toughness"]);
 const SEARCH_SORT_DIR_DEFAULTS = {
   newest: "desc",

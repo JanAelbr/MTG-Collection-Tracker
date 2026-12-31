@@ -31,7 +31,7 @@ from util.card_metadata import (
     parse_collection_color_mode,
 )
 from util.card_name_roles import load_card_name_roles_map
-from util.card_popularity import load_popularity_map, popularity_from_snapshots
+from util.card_popularity import load_popularity_map, popularity_from_snapshots, popularity_tier_rank
 from util.price_history import (
     card_price_key,
     default_compare_date,
@@ -317,7 +317,7 @@ def list_report_cards(
     }
 
     if normalized_report == "all":
-        normalized_sort = sort if sort in {"number", "value"} else "number"
+        normalized_sort = sort if sort in {"number", "value", "popularity"} else "number"
         ascending = (sort_dir or "").strip().lower() == "asc"
         ranked = sorted(
             scoped,
@@ -459,6 +459,12 @@ def _all_view_tie_break(left: dict, right: dict) -> int:
     return int(left["finish"]) - int(right["finish"])
 
 
+def _popularity_sort_rank(card: dict) -> int:
+    popularity = card.get("popularity") or {}
+    tier = str(popularity.get("tier") or "").strip().lower()
+    return popularity_tier_rank(tier)
+
+
 def _all_view_sort_key(sort: str, ascending: bool):
     """Key function mirroring `_all_view_card_comparator` (faster than cmp_to_key)."""
 
@@ -469,6 +475,18 @@ def _all_view_sort_key(sort: str, ascending: bool):
             primary = num if ascending else -num
             number_key = collector_sort_key(card["collectorNumber"])
             return (primary, card["setCode"], number_key, int(card["finish"]))
+
+        return key
+
+    if sort == "popularity":
+        def key(card: dict):
+            rank = _popularity_sort_rank(card)
+            value = card.get("currentValue")
+            num = value if value is not None else float("-inf")
+            primary = rank if ascending else -rank
+            value_key = num if ascending else -num
+            number_key = collector_sort_key(card["collectorNumber"])
+            return (primary, value_key, card["setCode"], number_key, int(card["finish"]))
 
         return key
 
@@ -492,6 +510,20 @@ def _all_view_card_comparator(sort: str, ascending: bool):
 
     def compare(left: dict, right: dict) -> int:
         if sort == "value":
+            left_value = left.get("currentValue")
+            right_value = right.get("currentValue")
+            left_num = left_value if left_value is not None else float("-inf")
+            right_num = right_value if right_value is not None else float("-inf")
+            diff = (left_num - right_num) if ascending else (right_num - left_num)
+            if diff != 0:
+                return -1 if diff < 0 else 1
+            return _all_view_tie_break(left, right)
+
+        if sort == "popularity":
+            rank_diff = _popularity_sort_rank(left) - _popularity_sort_rank(right)
+            if rank_diff != 0:
+                ordered = rank_diff if ascending else -rank_diff
+                return -1 if ordered < 0 else 1
             left_value = left.get("currentValue")
             right_value = right.get("currentValue")
             left_num = left_value if left_value is not None else float("-inf")

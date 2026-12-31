@@ -477,6 +477,8 @@ class StorageApiServiceTests(unittest.TestCase):
             price_strategy="trend",
         )
         self.assertEqual(payload["totalCopies"], 1)
+        self.assertTrue(payload["cards"][0]["owned"])
+        self.assertIn("tier", payload["cards"][0]["popularity"])
         instance_id = payload["cards"][0]["instanceIds"][0]
 
         storage_service.delete_instance(self.conn, instance_id)

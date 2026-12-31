@@ -15,6 +15,10 @@ PERFECT_STREAK_DAYS = 7
 SNAPSHOT_METRIC_KEYS = ("avg", "avg1", "avg7", "avg30", "trend", "low")
 _TIER_RANK = {"none": 0, "quiet": 1, "occasional": 2, "active": 3, "hot": 4, "perfect": 5}
 
+
+def popularity_tier_rank(tier) -> int:
+    return int(_TIER_RANK.get(str(tier or "").strip().lower(), 0))
+
 CARD_SALE_SNAPSHOTS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS card_sale_snapshots (
     set_code TEXT NOT NULL,

@@ -609,6 +609,7 @@ onMounted(async () => {
             <template v-else>
               <option value="number">Collector number</option>
               <option value="value">Value</option>
+              <option value="popularity">Popularity</option>
             </template>
           </select>
           <button

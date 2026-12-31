@@ -1138,6 +1138,81 @@ class ReportsApiServiceTests(unittest.TestCase):
         self.assertEqual(searched["scopeStats"]["ownedCount"], 0)
         self.assertEqual(searched["scopeStats"]["totalValue"], 5.0)
 
+    @patch("api.services.reports_service.load_popularity_map")
+    @patch("api.services.reports_service.values_by_strategy_for_finish")
+    @patch("api.services.reports_service.load_ranked_cards_data_for_set")
+    def test_all_report_sorts_by_popularity_then_value(
+        self, load_ranked, values_mock, popularity_mock
+    ):
+        import pandas as pd
+
+        values_mock.side_effect = lambda card, finish: {"trend": card.get("market_value")}
+        rows = []
+        for number, value in [("1", 2.0), ("2", 9.0), ("3", 4.0), ("4", 1.0)]:
+            rows.append({
+                "set_code": "LTR",
+                "collector_number": number,
+                "name": f"Card {number}",
+                "art_style": "01. Main set",
+                "finish": 0,
+                "purchase_value": 1.0,
+                "current_value": value,
+                "profit_loss": None,
+                "market_value": value,
+                "market_value_foil": None,
+                "market_value_etched": None,
+                "has_nonfoil": 1,
+                "has_foil": 0,
+                "has_etched": 0,
+                "image_uri": "",
+                "cardmarket_url": "",
+                "cardmarket_url_foil": "",
+            })
+        load_ranked.return_value = pd.DataFrame(rows)
+        popularity_mock.return_value = {
+            "LTR|1|0": {"tier": "hot"},
+            "LTR|2|0": {"tier": "hot"},
+            "LTR|3|0": {"tier": "perfect"},
+            "LTR|4|0": {"tier": "quiet"},
+        }
+        for number in ("1", "2", "3", "4"):
+            self.conn.execute(
+                "INSERT OR IGNORE INTO purchases (set_code, collector_number, purchase_value, finish) "
+                "VALUES ('LTR', ?, 1.0, 0)",
+                (number,),
+            )
+        self.conn.commit()
+
+        descending = reports_service.list_report_cards(
+            self.conn,
+            report="all",
+            set_code="LTR",
+            owned_filter="owned",
+            page_size=10,
+            page=1,
+            sort="popularity",
+            sort_dir="desc",
+        )
+        self.assertEqual(
+            [card["collectorNumber"] for card in descending["cards"]],
+            ["3", "2", "1", "4"],
+        )
+
+        ascending = reports_service.list_report_cards(
+            self.conn,
+            report="all",
+            set_code="LTR",
+            owned_filter="owned",
+            page_size=10,
+            page=1,
+            sort="popularity",
+            sort_dir="asc",
+        )
+        self.assertEqual(
+            [card["collectorNumber"] for card in ascending["cards"]],
+            ["4", "1", "2", "3"],
+        )
+
     @patch("api.services.reports_service.values_by_strategy_for_finish")
     @patch("api.services.reports_service.load_ranked_cards_data_for_set")
     def test_all_report_search_matches_collector_number_and_name(self, load_ranked, values_mock):

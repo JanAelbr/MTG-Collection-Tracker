@@ -103,6 +103,18 @@ describe("groupCatalogCards", () => {
     ]);
   });
 
+  it("sections popularity sort as consecutive rating groups without reordering", () => {
+    const cards = [
+      { name: "Perfect A", popularity: { tier: "perfect" } },
+      { name: "Perfect B", popularity: { tier: "perfect" } },
+      { name: "Hot", popularity: { tier: "hot" } },
+      { name: "Unknown" },
+    ];
+    const groups = groupCatalogCards(cards, "popularity");
+    expect(groups.map((group) => group.key)).toEqual(["perfect", "hot", "none"]);
+    expect(groups.map((group) => group.label)).toEqual(["Perfect streak", "Hot", "No data"]);
+  });
+
   it("sections value sort as consecutive price bands without reordering", () => {
     const cards = [
       { name: "Cheap", currentValue: 0.1 },

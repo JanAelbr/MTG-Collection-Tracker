@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import CardPreview from "./CardPreview.vue";
 import CollectionSetLink from "./CollectionSetLink.vue";
 import CardFinishBadge from "./CardFinishBadge.vue";
+import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardSetSymbol from "./CardSetSymbol.vue";
 import PriceStrategyValue from "./PriceStrategyValue.vue";
 import { cardFinish, cardRouteQuery, finishLabel } from "../utils/finishes";
@@ -36,6 +37,7 @@ const columns = computed(() => {
     { field: "finish", label: "Finish" },
     { field: "copies", label: "Copies" },
     { field: "value", label: "Total value" },
+    { field: "popularity", label: "Popularity" },
   ];
   if (props.showRemove) {
     cols.push({ field: "", label: "" });
@@ -151,6 +153,7 @@ defineExpose({ rootRef });
         <col class="storage-col-finish">
         <col class="storage-col-copies">
         <col class="storage-col-value">
+        <col class="storage-col-popularity">
         <col v-if="showRemove" class="storage-col-actions">
       </colgroup>
       <thead>
@@ -235,6 +238,9 @@ defineExpose({ rootRef });
               <PriceStrategyValue :card="entry.card" tag="span" />
               <span class="storage-unit-value-suffix"> each</span>
             </span>
+          </td>
+          <td>
+            <CardPopularityBadge :card="entry.card" />
           </td>
           <td v-if="showRemove" class="storage-row-actions">
             <button

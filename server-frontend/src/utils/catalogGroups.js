@@ -148,9 +148,35 @@ function valueGroupMeta(key) {
   };
 }
 
+const POPULARITY_GROUP_LABELS = {
+  perfect: "Perfect streak",
+  hot: "Hot",
+  active: "Active",
+  occasional: "Occasional",
+  quiet: "Quiet",
+  none: "No data",
+};
+
+export function catalogPopularityGroupKey(card) {
+  const tier = String(card?.popularity?.tier || "").trim().toLowerCase();
+  return POPULARITY_GROUP_LABELS[tier] ? tier : "none";
+}
+
+function popularityGroupMeta(key) {
+  return {
+    key,
+    label: POPULARITY_GROUP_LABELS[key] || POPULARITY_GROUP_LABELS.none,
+    groupBy: "popularity",
+    pips: [],
+  };
+}
+
 function groupKeyForCard(card, sort) {
   if (sort === "value") {
     return catalogValueGroupKeyForCard(card);
+  }
+  if (sort === "popularity") {
+    return catalogPopularityGroupKey(card);
   }
   return catalogColorGroupKey(card);
 }
@@ -206,7 +232,9 @@ export function formatCatalogGroupMeta(cards = []) {
 }
 
 function shouldShowValueBands(group) {
-  return group?.groupBy === "color" || group?.groupBy === "colorIdentity";
+  return group?.groupBy === "color"
+    || group?.groupBy === "colorIdentity"
+    || group?.groupBy === "popularity";
 }
 
 /** Count, gallery low~trend total, and price-band chips (color groups). */
@@ -225,7 +253,11 @@ export function attachCatalogGroupPricing(group) {
  * the same color or price band can appear more than once.
  */
 export function groupCatalogCards(cards = [], sort = "number") {
-  const metaFor = sort === "value" ? valueGroupMeta : colorGroupMeta;
+  const metaFor = sort === "value"
+    ? valueGroupMeta
+    : sort === "popularity"
+      ? popularityGroupMeta
+      : colorGroupMeta;
   const groups = [];
   for (const card of cards || []) {
     const key = groupKeyForCard(card, sort);

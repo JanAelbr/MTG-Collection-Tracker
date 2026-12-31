@@ -5,6 +5,7 @@ import { chartTooltipBox, placeChartTooltip } from "../utils/chartTooltip";
 import {
   nextPopularityChartStart,
   popularityChartStartIndex,
+  showChartSeriesOrb,
 } from "../utils/cardPopularity";
 import { formatEuro, formatSyncDate } from "../utils/format";
 
@@ -346,7 +347,7 @@ const clickHint = computed(() => {
           :y2="height - padding.bottom"
         />
         <g
-          v-for="point in chart.coords"
+          v-for="(point, index) in chart.coords"
           :key="point.syncedAt"
         >
           <circle
@@ -357,14 +358,14 @@ const clickHint = computed(() => {
             r="6.5"
           />
           <circle
-            v-if="point.lowY != null && seriesVisible('low')"
+            v-if="point.lowY != null && seriesVisible('low') && showChartSeriesOrb(chart.coords, index, 'low')"
             class="card-popularity-chart-point is-low"
             :cx="point.x"
             :cy="point.lowY"
             r="3"
           />
           <circle
-            v-if="point.avg1Y != null && seriesVisible('avg1')"
+            v-if="point.avg1Y != null && seriesVisible('avg1') && showChartSeriesOrb(chart.coords, index, 'avg1')"
             class="card-popularity-chart-point"
             :class="{ 'is-sale': point.saleInferred }"
             :cx="point.x"

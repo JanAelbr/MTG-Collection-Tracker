@@ -123,6 +123,7 @@ const searchInputRef = ref(null);
 
 const SORT_OPTIONS = [
   { id: "value", label: "Value" },
+  { id: "popularity", label: "Popularity" },
   { id: "name", label: "Name" },
   { id: "number", label: "Number" },
   { id: "set", label: "Set" },
@@ -317,6 +318,7 @@ const locationCards = computed(() => {
   const cards = cardsPayload.value?.cards || [];
   return cards.map((card) => ({
     ...card,
+    owned: true,
     ownedQty: card.copyCount,
   }));
 });

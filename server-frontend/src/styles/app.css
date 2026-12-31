@@ -2601,6 +2601,7 @@ body {
 .storage-col-finish { width: 88px; }
 .storage-col-copies { width: 72px; }
 .storage-col-value { width: 130px; }
+.storage-col-popularity { width: 92px; }
 .storage-col-actions { width: 200px; }
 
 .storage-table-set-cell {
@@ -9287,7 +9288,7 @@ button.card-variant {
 
 .catalog-gallery-group-header .storage-set-group-title {
   margin: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   font-size: 15px;
   font-weight: 650;
 }

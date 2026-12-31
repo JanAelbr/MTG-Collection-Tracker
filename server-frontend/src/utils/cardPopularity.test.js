@@ -10,6 +10,7 @@ import {
   popularityPointsFrom,
   popularityTodayAverage,
   popularityTooltip,
+  showChartSeriesOrb,
   showPopularityIcon,
 } from "./cardPopularity";
 import { formatSyncStamp } from "./format";
@@ -109,6 +110,33 @@ describe("cardPopularity", () => {
     expect(popularityFlameCount({ tier: "hot" })).toBe(3);
     expect(popularityFlameCount({ tier: "perfect" })).toBe(3);
     expect(popularityFlameCount({ tier: "none" })).toBe(0);
+  });
+
+  it("keeps chart orbs only at the start and end of a flat price run", () => {
+    const flat = [
+      { avg1: 10, low: 8 },
+      { avg1: 10, low: 8 },
+      { avg1: 10, low: 8 },
+      { avg1: 10, low: 8 },
+    ];
+    expect(flat.map((_, index) => showChartSeriesOrb(flat, index, "avg1"))).toEqual([
+      true, false, false, true,
+    ]);
+    expect(flat.map((_, index) => showChartSeriesOrb(flat, index, "low"))).toEqual([
+      true, false, false, true,
+    ]);
+    const changed = [
+      { avg1: 10, low: 8 },
+      { avg1: 10, low: 8 },
+      { avg1: 12, low: 8 },
+      { avg1: 12, low: 9 },
+    ];
+    expect(changed.map((_, index) => showChartSeriesOrb(changed, index, "avg1"))).toEqual([
+      true, true, true, true,
+    ]);
+    expect(changed.map((_, index) => showChartSeriesOrb(changed, index, "low"))).toEqual([
+      true, false, true, true,
+    ]);
   });
 
   it("lists every popularity rating for the display legend", () => {
