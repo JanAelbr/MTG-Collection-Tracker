@@ -1,5 +1,6 @@
 import { compareCollectorNumbers } from "../composables/useManagerSetTable";
 import { cardFavoriteKeyFromCard, favoriteCardKey } from "./favorites";
+import { valueForStrategy } from "./priceStrategies";
 import { isSetBrowserHiddenSubsetType } from "./setBrowserSubsets";
 
 export function compareCardsByCollectorNumber(left, right) {
@@ -75,6 +76,66 @@ export function cardsForDayMetric(cards, metric) {
       percent: previous > 0 ? (delta / previous) * 100 : 0,
     };
   });
+}
+
+function homeSyncPrice(card, metric) {
+  const avg1 = metric === DAY_CHANGE_METRIC_AVG1;
+  const previous = optionalPrice(avg1 ? card?.avg1Previous : card?.previous) || null;
+  const current = optionalPrice(avg1 ? card?.avg1Current : card?.current) || null;
+  const rawDelta = avg1 ? card?.avg1Delta : card?.delta;
+  const hasDelta = rawDelta != null && Number.isFinite(Number(rawDelta));
+  // Trend can report a drop to zero. Avg 1 day requires two actual sales prices.
+  const storedTrendDrop = !avg1 && card?.current === 0 && hasDelta && Number(rawDelta) < 0;
+  const delta = previous != null && (current != null || storedTrendDrop)
+    ? (hasDelta ? Number(rawDelta) : current - previous)
+    : null;
+  return { previous, current, delta };
+}
+
+export function homeCardPrices(syncCard, favoriteCard) {
+  const trend = homeSyncPrice(syncCard, DAY_CHANGE_METRIC_TREND);
+  const avg1 = homeSyncPrice(syncCard, DAY_CHANGE_METRIC_AVG1);
+  // Use one source for both prices in the gap; never mix a fresh quote with a
+  // snapshot. Last-sync deltas still describe the sync, not the live quotes.
+  const liveTrend = optionalPrice(valueForStrategy(favoriteCard, DAY_CHANGE_METRIC_TREND));
+  const liveAvg1 = optionalPrice(valueForStrategy(favoriteCard, DAY_CHANGE_METRIC_AVG1));
+  const useLive = Boolean(favoriteCard?.valuesByStrategy ?? favoriteCard?.values_by_strategy);
+  const trendPrice = useLive ? (liveTrend || null) : trend.current;
+  const avg1Price = useLive ? (liveAvg1 || null) : avg1.current;
+  const gap = trendPrice != null && avg1Price != null ? Number((avg1Price - trendPrice).toFixed(2)) : null;
+  const primary = Math.abs(avg1.delta ?? 0) > Math.abs(trend.delta ?? 0)
+    ? DAY_CHANGE_METRIC_AVG1 : DAY_CHANGE_METRIC_TREND;
+  return {
+    trend: { ...trend, price: trendPrice },
+    avg1: { ...avg1, price: avg1Price },
+    gap,
+    primary,
+    fallback: optionalPrice(favoriteCard?.currentValue ?? favoriteCard?.current_value) || null,
+  };
+}
+
+/** Project only comparable Avg 1 day prices for Home's independent group totals. */
+export function homeAvg1DayCards(cards) {
+  return (cards || []).flatMap((card) => {
+    const change = homeSyncPrice(card, DAY_CHANGE_METRIC_AVG1);
+    return change.delta == null ? [] : [{ ...card, ...change }];
+  });
+}
+
+export function rankHomeMoverRows(cards) {
+  const byFinish = new Map();
+  for (const card of cards || []) {
+    const key = favoriteCardKey(card.setCode, card.collectorNumber, card.finishId ?? card.finish);
+    if (!key) {
+      continue;
+    }
+    const homePrices = homeCardPrices(card);
+    const { delta, previous } = homePrices[homePrices.primary];
+    if (delta && Math.abs(delta) > Math.abs(byFinish.get(key)?.delta ?? 0)) {
+      byFinish.set(key, { ...card, id: key, homePrices, delta, percent: delta / previous * 100 });
+    }
+  }
+  return rankMoverRows([...byFinish.values()], { limit: Number.POSITIVE_INFINITY });
 }
 
 export function firstPriceSyncCards(...payloads) {
@@ -289,7 +350,7 @@ export function moverRowToTileCard(row) {
     setCode: String(row?.setCode || "").trim().toUpperCase(),
     collectorNumber: String(row?.collectorNumber || "").trim(),
     imageUri: String(row?.imageUri || row?.image_uri || "").trim(),
-    finish: finishLabelText || row?.finish,
+    finish: finishLabelText || (row?.finishId ?? row?.finish),
     owned: true,
     ownedQty: 1,
   };
@@ -540,7 +601,7 @@ export function favoriteArtStyleDayRows(styles, cards) {
   }).filter((row) => row.setCode && row.artStyle);
 }
 
-export function favoriteCardDayRows(cards, syncCards) {
+export function favoriteCardDayRows(cards, syncCards, { dualMetric = false } = {}) {
   const byKey = new Map();
   for (const card of syncCards || []) {
     const key = favoriteCardKey(
@@ -560,6 +621,7 @@ export function favoriteCardDayRows(cards, syncCards) {
     const collectorNumber = String(card?.collectorNumber || "").trim();
     const ownPrice = Number(card?.currentValue ?? card?.current_value);
     const standing = Number.isFinite(ownPrice) ? ownPrice : change.current;
+    const homePrices = dualMetric ? homeCardPrices(matched, card) : null;
     return {
       ...card,
       id: key || `${setCode}|${collectorNumber}`,
@@ -572,6 +634,7 @@ export function favoriteCardDayRows(cards, syncCards) {
       imageUri: card?.imageUri || matched?.imageUri || "",
       ...change,
       current: matched ? change.current : standing,
+      ...(homePrices ? { homePrices, delta: homePrices[homePrices.primary].delta ?? 0 } : {}),
     };
   }).filter((row) => row.setCode && row.collectorNumber);
 }

@@ -6,6 +6,7 @@ import { applySetGalleryIconFallback, resolveSetIconUri, scryfallSmallImageUri }
 import CardContextMenu from "./CardContextMenu.vue";
 import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardPreviewDialog from "./CardPreviewDialog.vue";
+import HomeCardPriceMetrics from "./HomeCardPriceMetrics.vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -71,6 +72,14 @@ function priceChangeClass(delta) {
   return "favorite-day-tile-flat";
 }
 
+function movementClass(item) {
+  if (!priceChangeTinted(item.delta, props.backgroundFloor)) {
+    return "";
+  }
+  const direction = item.delta < 0 ? "down" : "up";
+  return item.homePrices ? `is-home-${direction}` : `is-${direction}`;
+}
+
 function setIcon(item) {
   return item.iconUri || resolveSetIconUri({ setCode: item.setCode }) || "";
 }
@@ -93,13 +102,12 @@ function onSetIconError(event, item) {
     <li v-for="item in items" :key="item.id">
       <div
         class="favorite-day-tile"
-        :class="{
+        :class="[movementClass(item), {
           'has-art': showArt && Boolean(item.imageUri),
           'has-extra': Boolean($slots.extra),
-          'is-up': priceChangeTinted(item.delta, backgroundFloor) && Number(item.delta) > 0,
-          'is-down': priceChangeTinted(item.delta, backgroundFloor) && Number(item.delta) < 0,
-        }"
-        :style="priceChangeStyle(item.delta, { floor: backgroundFloor })"
+          'has-home-prices': Boolean(item.homePrices),
+        }]"
+        :style="item.homePrices ? undefined : priceChangeStyle(item.delta, { floor: backgroundFloor })"
         @click="emit('select', item)"
       >
         <button
@@ -136,7 +144,8 @@ function onSetIconError(event, item) {
             <span class="favorite-day-tile-label-text">{{ item.label }}</span>
             <CardPopularityBadge :card="item" />
           </span>
-          <span v-if="showPrice" class="favorite-day-tile-price">
+          <HomeCardPriceMetrics v-if="item.homePrices" :prices="item.homePrices" :card-name="item.label" />
+          <span v-else-if="showPrice" class="favorite-day-tile-price">
             <span>{{ formatEuro(item.current) }}</span>
             <strong :class="priceChangeClass(item.delta)">({{ formatProfit(item.delta) }})</strong>
           </span>

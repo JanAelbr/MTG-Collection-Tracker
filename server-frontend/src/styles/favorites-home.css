@@ -149,10 +149,6 @@
   align-content: start;
 }
 
-.favorites-home-card-row .price-sync-movers-columns {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .favorites-home-mover-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -161,8 +157,31 @@
   align-items: start;
 }
 
-.favorites-home-card-row .favorites-home-mover-pair .price-sync-movers-columns.is-single {
-  grid-template-columns: minmax(0, 1fr);
+.favorites-home-movers .price-sync-mini-row.is-home-mover {
+  grid-template-columns: auto 36px minmax(0, 1fr);
+}
+
+.favorites-home-page .is-home-up {
+  box-shadow: inset 2px 0 #347148;
+}
+
+.favorites-home-page .is-home-down {
+  box-shadow: inset 2px 0 #a74444;
+}
+
+.favorites-home-page .favorite-day-tile.has-home-prices > .favorite-day-tile-copy {
+  flex: 1;
+}
+
+.favorites-home-page .favorite-day-tile.has-home-prices.has-extra .favorite-day-tile-label {
+  padding-right: 22px;
+}
+
+.favorites-home-page .favorite-day-tile.has-home-prices .favorite-day-tile-star {
+  top: 4px;
+  right: 8px;
+  width: 21px;
+  height: 21px;
 }
 
 .favorites-home-sets-pane,
@@ -179,6 +198,20 @@
 
 @media (max-width: 1040px) {
   .favorites-home-card-row:has(.favorites-home-sets-pane):has(.favorites-home-cards-pane):has(.favorites-home-movers) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  .favorites-home-card-row:has(.favorites-home-sets-pane):has(.favorites-home-movers):not(:has(.favorites-home-cards-pane)),
+  .favorites-home-card-row:has(.favorites-home-cards-pane):has(.favorites-home-movers):not(:has(.favorites-home-sets-pane)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 580px) {
+  .favorites-home-mover-pair,
+  .favorites-home-card-row:has(.favorites-home-sets-pane):has(.favorites-home-cards-pane):not(:has(.favorites-home-movers)) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -360,8 +393,19 @@ button.favorites-home-mover-card {
   padding-right: 36px;
 }
 
-.favorites-home-art-row-header .favorite-day-tiles {
+.favorites-home-art-moves {
+  display: grid;
+  justify-items: end;
+  flex: 0 0 auto;
   margin-left: auto;
+  padding: 3px 6px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.favorites-home-art-moves:hover,
+.favorites-home-art-moves:focus-visible {
+  background: #eef3f7;
 }
 
 .favorites-home-drag-handle,
@@ -869,6 +913,21 @@ button.favorites-home-mover-card {
 
 .favorite-set-delta strong {
   font-size: 13px;
+}
+
+.favorites-home-metric-net {
+  color: #475569;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.favorites-home-metric-net .is-up {
+  color: #1b5e20;
+}
+
+.favorites-home-metric-net .is-down {
+  color: #b71c1c;
 }
 
 .mini-card-grid {

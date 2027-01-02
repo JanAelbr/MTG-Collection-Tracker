@@ -20,10 +20,13 @@ import {
   splitFavoriteSets,
   sortRowsByAbsDelta,
   favoriteCardDayRows,
+  homeAvg1DayCards,
+  homeCardPrices,
   moverRowToTileCard,
   priceChangeStrength,
   priceChangeStyle,
   priceChangeTinted,
+  rankHomeMoverRows,
   rankMoverRows,
   signedDayChange,
 } from "./priceSyncMovers";
@@ -60,6 +63,84 @@ describe("cardsForDayMetric", () => {
     const mapped = cardsForDayMetric(cards, "avg1");
     expect(mapped[0]).toMatchObject({ previous: 4, current: 3, delta: -1, percent: -25 });
     expect(mapped[1]).toMatchObject({ previous: 2, current: 2.5, delta: 0.5, percent: 25 });
+  });
+});
+
+describe("Home price comparisons", () => {
+  const sync = {
+    setCode: "LTR",
+    collectorNumber: "1",
+    finishId: 0,
+    previous: 100,
+    current: 98,
+    delta: -2,
+    avg1Previous: 96,
+    avg1Current: 110,
+    avg1Delta: 14,
+  };
+
+  it("uses the current prices for the gap and the sync for the price moves", () => {
+    const quotes = { valuesByStrategy: { trend: 105, avg1: 115, low: 95 } };
+    expect(homeCardPrices(sync, quotes)).toMatchObject({
+      trend: { price: 105, delta: -2 },
+      avg1: { price: 115, delta: 14 },
+      gap: 10,
+      primary: "avg1",
+    });
+    expect(homeCardPrices(sync).gap).toBe(12);
+  });
+
+  it("does not fill missing live quotes from an older snapshot", () => {
+    expect(homeCardPrices(sync, { valuesByStrategy: { trend: 100, avg1: null } })).toMatchObject({
+      trend: { price: 100 },
+      avg1: { price: null, delta: 14 },
+      gap: null,
+    });
+    expect(homeCardPrices(sync, { valuesByStrategy: { trend: null, avg1: null } }).gap).toBeNull();
+    expect(homeCardPrices({ previous: 8, current: 9, delta: 1 })).toMatchObject({
+      trend: { price: 9, delta: 1 },
+      avg1: { price: null, delta: null },
+      gap: null,
+    });
+  });
+
+  it("keeps unchanged favourites, including those with a persistent price gap", () => {
+    const owned = { setCode: "LTR", collectorNumber: "2", finish: 0 };
+    const rows = favoriteCardDayRows([
+      { ...owned, collectorNumber: "1" },
+      { ...owned, valuesByStrategy: { trend: 12, avg1: 10 } },
+      { ...owned, collectorNumber: "3", currentValue: 5 },
+    ], [sync], { dualMetric: true });
+
+    expect(rows.map((row) => row.delta)).toEqual([14, 0, 0]);
+    expect(rows.map((row) => row.homePrices.gap)).toEqual([12, -2, null]);
+    expect(rows[2].homePrices.fallback).toBe(5);
+  });
+
+  it("ranks each finish once by the biggest move, keeping opposite moves visible", () => {
+    const { risers, fallers } = rankHomeMoverRows([
+      sync,
+      { ...sync },
+      { ...sync, finishId: 1, avg1Current: 98, avg1Delta: 2 },
+      { ...sync, collectorNumber: "2", delta: 0, avg1Delta: 0 },
+      { ...sync, collectorNumber: "3", current: 0, delta: -100, avg1Current: null },
+      { ...sync, collectorNumber: "4", previous: 98, delta: 0 },
+    ]);
+    expect(risers.map((row) => row.id)).toEqual(["LTR|1|0", "LTR|4|0"]);
+    expect(risers[0].homePrices.trend.delta).toBe(-2);
+    expect(fallers.map((row) => row.id)).toEqual(["LTR|3|0", "LTR|1|1"]);
+    expect(fallers[1].homePrices.primary).toBe("trend");
+  });
+
+  it("uses only comparable Avg 1 day rows for group totals, without a Trend substitute", () => {
+    const rows = homeAvg1DayCards([
+      sync,
+      { ...sync, collectorNumber: "2", avg1Previous: null, avg1Delta: 0 },
+      { ...sync, collectorNumber: "3", avg1Current: 96, avg1Delta: 0 },
+      { ...sync, collectorNumber: "4", avg1Current: 91, avg1Delta: -5 },
+    ]);
+    expect(rows.map((row) => row.collectorNumber)).toEqual(["1", "3", "4"]);
+    expect(signedDayChange(rows)).toMatchObject({ up: 14, down: -5, delta: 9 });
   });
 });
 

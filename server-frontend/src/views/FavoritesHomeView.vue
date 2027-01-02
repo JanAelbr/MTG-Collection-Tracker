@@ -22,11 +22,11 @@ import { filterCollectionCards } from "../utils/collectionFilters";
 import CardPreviewDialog from "../components/CardPreviewDialog.vue";
 import FavoriteDayChangeTiles from "../components/FavoriteDayChangeTiles.vue";
 import ManaSymbols from "../components/ManaSymbols.vue";
+import PriceSyncMiniCardList from "../components/PriceSyncMiniCardList.vue";
 import PriceSyncMoversPanel from "../components/PriceSyncMoversModal.vue";
 import {
   bindHomeChangesNavigation,
   lastPriceSyncOutcome,
-  priceSyncHasMovers,
   showStoredPriceSyncMovers,
 } from "../composables/startupPriceSync";
 import { deckDayRows } from "../utils/deckBrowse";
@@ -36,18 +36,19 @@ import {
   DAY_CHANGE_METRIC_TREND,
   HOME_PRICE_TINT_FLOOR,
   cardsForDayMetric,
-  collectPriceSyncCards,
   compareCardsByCollectorNumber,
+  deckPrintKey,
   firstPriceSyncCards,
   favoriteArtStyleDayRows,
   favoriteCardDayRows,
   favoriteSetDayRows,
   favoriteSetsDayTotal,
+  homeAvg1DayCards,
   loadDayChangeMetric,
+  rankHomeMoverRows,
   saveDayChangeMetric,
   sortRowsByAbsDelta,
   splitFavoriteSets,
-  rankMoverRows,
 } from "../utils/priceSyncMovers";
 
 defineOptions({ name: "FavoritesHomeView" });
@@ -59,7 +60,6 @@ const showingDetail = computed(() => Boolean(
   || homeRouteQueryValue(route.query.art)
   || homeRouteQueryValue(route.query.deck),
 ));
-const showChangedOnly = ref(true);
 const dayChangeMetric = ref(loadDayChangeMetric());
 watch(dayChangeMetric, (metric) => {
   saveDayChangeMetric(metric);
@@ -80,22 +80,22 @@ const { toggleArtStyleFavorite, toggleCardFavorite, favoriteArtStyles } = useFav
 const sets = computed(() => payload.value?.sets || []);
 const artStyles = computed(() => payload.value?.artStyles || []);
 const cards = computed(() => payload.value?.cards || []);
-const lastSyncCards = computed(() => cardsForDayMetric(
-  firstPriceSyncCards(
-    lastPriceSyncOutcome.value,
-    lastPriceSyncStatus.value,
-  ),
+const syncCards = computed(() => firstPriceSyncCards(
+  lastPriceSyncOutcome.value,
+  lastPriceSyncStatus.value,
+));
+const detailSyncCards = computed(() => cardsForDayMetric(
+  syncCards.value,
   dayChangeMetric.value,
 ));
-const favoriteStyleDayTiles = computed(() =>
-  favoriteArtStyleDayRows(artStyles.value, lastSyncCards.value),
-);
+const avg1SyncCards = computed(() => homeAvg1DayCards(syncCards.value));
 const favoriteStyleDayByKey = computed(() => {
-  const next = new Map();
-  for (const row of favoriteStyleDayTiles.value) {
-    next.set(favoriteArtStyleKey(row.setCode, row.artStyle), row);
-  }
-  return next;
+  const avg1ById = new Map(favoriteArtStyleDayRows(artStyles.value, avg1SyncCards.value)
+    .map((row) => [row.id, row]));
+  return new Map(favoriteArtStyleDayRows(artStyles.value, syncCards.value).map((row) => [
+    favoriteArtStyleKey(row.setCode, row.artStyle),
+    { ...row, avg1: avg1ById.get(row.id) },
+  ]));
 });
 const ownedCards = computed(() => filterCollectionCards(cards.value, {
   ownedFilter: "owned",
@@ -119,14 +119,18 @@ const splitFavoriteSetRows = computed(() =>
     includeHiddenSubsets: showSetBrowserSubsets.value,
   }),
 );
-const favoriteSetDayTiles = computed(() =>
-  favoriteSetDayRows(splitFavoriteSetRows.value, lastSyncCards.value).map((row) => ({
-    ...row,
-    label: setNameFor(row.setCode),
-  })),
+const favoriteSetDayTiles = computed(() => favoriteSetDayRows(
+  splitFavoriteSetRows.value, syncCards.value,
+));
+const avg1SetDayTiles = computed(() => favoriteSetDayRows(
+  splitFavoriteSetRows.value, avg1SyncCards.value,
+));
+const detailSetDayTiles = computed(() =>
+  favoriteSetDayRows(splitFavoriteSetRows.value, detailSyncCards.value),
 );
 const favoriteSetSummaries = computed(() => {
   const tiles = new Map(favoriteSetDayTiles.value.map((row) => [row.setCode, row]));
+  const avg1ByCode = new Map(avg1SetDayTiles.value.map((row) => [row.setCode, row]));
   const rows = splitFavoriteSetRows.value.map((set) => {
     const setCode = String(set.setCode || "").trim().toUpperCase();
     const tile = tiles.get(setCode);
@@ -141,17 +145,17 @@ const favoriteSetSummaries = computed(() => {
       delta: tile?.delta || 0,
       upCount: tile?.upCount || 0,
       downCount: tile?.downCount || 0,
+      avg1: avg1ByCode.get(setCode),
     };
   });
   return sortRowsByAbsDelta(rows);
 });
 const favoriteSetsTotal = computed(() =>
-  favoriteSetsDayTotal(favoriteSetDayTiles.value, lastSyncCards.value),
+  favoriteSetsDayTotal(favoriteSetDayTiles.value, syncCards.value),
 );
-const hasLastPriceMovers = computed(() => (
-  priceSyncHasMovers(lastPriceSyncOutcome.value)
-  || priceSyncHasMovers(lastPriceSyncStatus.value?.lastSync || lastPriceSyncStatus.value)
-));
+const avg1SetsTotal = computed(() =>
+  favoriteSetsDayTotal(avg1SetDayTiles.value, avg1SyncCards.value),
+);
 
 async function loadLastPriceSync() {
   const status = await ignoreAborted(api.getPriceSyncStatus());
@@ -160,12 +164,8 @@ async function loadLastPriceSync() {
   }
 }
 
-function openStylePriceMovers(row) {
-  showStoredPriceSyncMovers(lastPriceSyncStatus.value || lastPriceSyncOutcome.value);
-  router.push(homeChangesRoute({
-    setCode: row.setCode,
-    artStyle: row.artStyle || row.label,
-  }));
+function styleChangesRoute(style) {
+  return homeChangesRoute({ setCode: style.setCode, artStyle: style.artStyle });
 }
 
 function openLastPriceMovers() {
@@ -204,93 +204,83 @@ async function onCardOwnershipChanged() {
 }
 
 const displayCards = computed(() => applyGalleryDisplayToCards(ownedCards.value));
-function changedOnly(rows) {
-  if (!showChangedOnly.value) {
-    return rows;
-  }
-  return rows.filter((row) => Number(row.delta) !== 0);
-}
 const favoriteCardDayTiles = computed(() =>
-  changedOnly(sortChangedFirst(favoriteCardDayRows(displayCards.value, lastSyncCards.value))),
+  sortChangedFirst(favoriteCardDayRows(displayCards.value, syncCards.value, { dualMetric: true })),
 );
 
 const displayArtStyles = computed(() =>
-  artStyles.value.map((style) => ({
-    ...style,
-    cards: applyGalleryDisplayToCards(filterCollectionCards(style.cards || [], {
+  artStyles.value.map((style) => {
+    const cards = applyGalleryDisplayToCards(filterCollectionCards(style.cards || [], {
       ownedFilter: "owned",
-    })),
-    dayChange: favoriteStyleDayByKey.value.get(
-      favoriteArtStyleKey(style.setCode, style.artStyle),
-    ) || null,
-  })),
+    }));
+    const tiles = favoriteCardDayRows(cards, syncCards.value, { dualMetric: true });
+    return {
+      ...style,
+      cardTiles: sortChangedFirst(tiles.sort(compareCardsByCollectorNumber)),
+      dayChange: favoriteStyleDayByKey.value.get(favoriteArtStyleKey(style.setCode, style.artStyle)),
+    };
+  }),
 );
 
-const artStyleToday = computed(() => {
-  const sync = lastSyncCards.value;
-  const next = new Map();
-  for (const style of displayArtStyles.value) {
-    const rows = changedOnly(
-      favoriteCardDayRows(style.cards, sync).slice().sort(compareCardsByCollectorNumber),
-    );
-    next.set(favoriteArtStyleKey(style.setCode, style.artStyle), {
-      shown: rows,
-      ownedCount: style.cards?.length || 0,
-    });
-  }
-  return next;
-});
-
-const galleryCardCount = computed(() => {
-  if (showChangedOnly.value) {
-    const artChanged = [...artStyleToday.value.values()].reduce(
-      (sum, style) => sum + (style.shown?.length || 0),
-      0,
-    );
-    return favoriteCardDayTiles.value.length + artChanged;
-  }
-  const artGalleryCards = displayArtStyles.value.reduce(
-    (sum, style) => sum + (style.cards?.length || 0),
-    0,
-  );
-  return displayCards.value.length + artGalleryCards;
-});
-
 const gallerySummary = computed(() => {
-  const shown = galleryCardCount.value;
-  if (showChangedOnly.value) {
-    return `${shown} changed card${shown === 1 ? "" : "s"}`;
-  }
-  return `${shown} owned card${shown === 1 ? "" : "s"}`;
+  const allTiles = [
+    ...favoriteCardDayTiles.value,
+    ...displayArtStyles.value.flatMap((style) => style.cardTiles),
+  ];
+  const owned = new Set(allTiles.map((row) => row.id)).size;
+  const changed = new Set(allTiles.filter((row) => row.delta).map((row) => row.id)).size;
+  return `${owned} owned card${owned === 1 ? "" : "s"} · ${changed} changed`;
 });
 
-const homeMoverSides = computed(() => rankMoverRows(
-  collectPriceSyncCards({ cards: lastSyncCards.value }),
-  { limit: 25, minChange: 1 },
-));
-function sideTotal(rows) {
-  return (rows || []).reduce((sum, row) => sum + (Number(row.delta) || 0), 0);
-}
-const riserTotal = computed(() => sideTotal(homeMoverSides.value.risers));
-const fallerTotal = computed(() => sideTotal(homeMoverSides.value.fallers));
+const homeMoverSections = computed(() => {
+  const { risers, fallers } = rankHomeMoverRows(syncCards.value);
+  if (!risers.length && !fallers.length) {
+    return [];
+  }
+  return [
+    { title: "Risers", side: "up", rows: risers },
+    { title: "Fallers", side: "down", rows: fallers },
+  ].map((section) => ({
+    ...section,
+    totals: section.rows.reduce((total, row) => {
+      total[row.homePrices.primary] += row.delta;
+      return total;
+    }, { trend: 0, avg1: 0 }),
+  }));
+});
 
-const homeDeckRows = computed(() => deckDayRows(
+const trendDeckRows = computed(() => deckDayRows(
   deckIndex.value?.decks || [],
   deckIndex.value?.pages || {},
-  lastSyncCards.value,
+  syncCards.value,
 ));
-const homeDeckTotal = computed(() => homeDeckRows.value.reduce((total, row) => ({
-  up: total.up + row.up,
-  down: total.down + row.down,
-  delta: total.delta + row.delta,
-}), { up: 0, down: 0, delta: 0 }));
+const avg1DeckById = computed(() => {
+  const pages = deckIndex.value?.pages || {};
+  const avg1Keys = new Set(avg1SyncCards.value.map(deckPrintKey).filter(Boolean));
+  const decks = (deckIndex.value?.decks || []).filter((deck) =>
+    (pages[deck.id]?.ownedPrints || []).some((line) => avg1Keys.has(deckPrintKey(line))),
+  );
+  return new Map(deckDayRows(decks, pages, avg1SyncCards.value).map((row) => [row.id, row]));
+});
+const homeDeckRows = computed(() => trendDeckRows.value.map((row) => ({
+  ...row,
+  avg1: avg1DeckById.value.get(row.id),
+})));
+function deckTotal(rows) {
+  return [...rows].reduce((total, row) => ({
+    up: total.up + row.up,
+    down: total.down + row.down,
+    delta: total.delta + row.delta,
+  }), { up: 0, down: 0, delta: 0 });
+}
+const homeDeckTotal = computed(() => deckTotal(trendDeckRows.value));
+const avg1DeckTotal = computed(() => deckTotal(avg1DeckById.value.values()));
 const isEmpty = computed(
   () => !sets.value.length && !artStyles.value.length && !cards.value.length && !homeDeckRows.value.length,
 );
 
-function styleToday(style) {
-  return artStyleToday.value.get(favoriteArtStyleKey(style.setCode, style.artStyle))
-    || { shown: [] };
+function avg1NetCaption(change) {
+  return `Avg 1 day: rose ${formatProfit(change.up)}, fell ${formatProfit(change.down)}, net ${formatProfit(change.delta)}`;
 }
 
 function setRoute(set) {
@@ -588,7 +578,7 @@ onUnmounted(() => {
     <header class="favorites-home-header">
       <div class="favorites-home-header-row">
         <h1>Home</h1>
-        <div class="favorites-home-header-controls">
+        <div v-if="showingDetail" class="favorites-home-header-controls">
           <div
             class="favorites-home-card-scope"
             role="group"
@@ -611,33 +601,10 @@ onUnmounted(() => {
               Avg 1 day
             </button>
           </div>
-          <div
-            v-if="!showingDetail"
-            class="favorites-home-card-scope"
-            role="group"
-            aria-label="Which cards to show"
-          >
-            <button
-              type="button"
-              :class="{ active: showChangedOnly }"
-              :aria-pressed="showChangedOnly"
-              @click="showChangedOnly = true"
-            >
-              Changed
-            </button>
-            <button
-              type="button"
-              :class="{ active: !showChangedOnly }"
-              :aria-pressed="!showChangedOnly"
-              @click="showChangedOnly = false"
-            >
-              All
-            </button>
-          </div>
         </div>
       </div>
       <p v-if="!showingDetail" class="favorites-home-intro">
-        Starred cards, art styles, and sets, with today's price moves. Decks are listed underneath. Drag art-style rows to reorder.
+        Open a card’s price details for the gap vs Trend and last-sync breakdown. Drag art-style rows to reorder.
       </p>
     </header>
 
@@ -657,7 +624,7 @@ onUnmounted(() => {
       </div>
 
       <div
-        v-if="sets.length || hasLastPriceMovers || cards.length"
+        v-if="sets.length || homeMoverSections.length || cards.length"
         class="favorites-home-card-row"
       >
         <section v-if="sets.length" class="favorites-home-section home-panel favorites-home-sets-pane">
@@ -666,9 +633,14 @@ onUnmounted(() => {
             <p class="favorites-home-set-total">
               <span class="is-up"><span class="favorites-home-figure-label">Rose</span>{{ formatProfit(favoriteSetsTotal.up) }}</span>
               <span class="is-down"><span class="favorites-home-figure-label">Fell</span>{{ formatProfit(favoriteSetsTotal.down) }}</span>
-              <strong :class="favoriteSetsTotal.delta < 0 ? 'is-down' : 'is-up'">
-                {{ formatProfit(favoriteSetsTotal.delta) }}
-              </strong>
+              <span>
+                <span class="favorites-home-figure-label">Trend</span>
+                <strong :class="favoriteSetsTotal.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(favoriteSetsTotal.delta) }}</strong>
+              </span>
+              <span v-if="avg1SetsTotal.current" :title="avg1NetCaption(avg1SetsTotal)">
+                <span class="favorites-home-figure-label">Avg 1 day</span>
+                <b :class="avg1SetsTotal.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(avg1SetsTotal.delta) }}</b>
+              </span>
             </p>
           </div>
           <div class="favorites-home-set-grid">
@@ -695,7 +667,7 @@ onUnmounted(() => {
                 <RouterLink
                   :to="setChangesRoute(set)"
                   class="favorites-home-set-summary"
-                  :aria-label="`Open price changes for ${setNameFor(set.setCode)}, ${set.ownedCount} of ${set.catalogCount} owned, ${set.upCount} rose ${formatProfit(set.up)}, ${set.downCount} fell ${formatProfit(set.down)}, net ${formatProfit(set.delta)}`"
+                  :aria-label="`Open price changes for ${setNameFor(set.setCode)}, ${favoriteSetOwnedCaption(set)}, Trend: ${set.upCount} rose ${formatProfit(set.up)}, ${set.downCount} fell ${formatProfit(set.down)}, net ${formatProfit(set.delta)}${set.avg1?.current ? `; ${avg1NetCaption(set.avg1)}` : ''}`"
                   title="Open price changes"
                 >
                   <span class="favorites-home-set-heading">
@@ -706,7 +678,10 @@ onUnmounted(() => {
                       class="favorite-set-delta"
                       :class="set.delta < 0 ? 'is-down' : 'is-up'"
                     >
-                      <strong>{{ formatProfit(set.delta) }}</strong>
+                      <span class="favorites-home-metric-net">Trend <strong>{{ formatProfit(set.delta) }}</strong></span>
+                      <span v-if="set.avg1?.current" class="favorites-home-metric-net" :title="avg1NetCaption(set.avg1)">
+                        Avg 1 day <b :class="set.avg1.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(set.avg1.delta) }}</b>
+                      </span>
                     </span>
                   </span>
                   <span class="favorites-home-set-figures">
@@ -740,7 +715,6 @@ onUnmounted(() => {
             class="favorites-home-card-list"
             variant="list"
             columns
-            show-price
             :background-floor="HOME_PRICE_TINT_FLOOR"
             :items="favoriteCardDayTiles"
             @select="openFavoriteCard"
@@ -759,45 +733,39 @@ onUnmounted(() => {
             </template>
           </FavoriteDayChangeTiles>
           <p v-else class="favorites-home-muted">
-            {{ showChangedOnly ? "No favourite cards changed." : "No owned favourite cards." }}
+            No owned favourite cards.
           </p>
         </section>
         <div
-          v-if="hasLastPriceMovers"
+          v-if="homeMoverSections.length"
           id="home-movers"
           class="favorites-home-mover-pair"
         >
-          <section class="favorites-home-section home-panel favorites-home-movers">
+          <section
+            v-for="section in homeMoverSections"
+            :key="section.side"
+            class="favorites-home-section home-panel favorites-home-movers"
+          >
             <div class="favorites-home-section-header">
-              <h2>Risers</h2>
-              <p v-if="riserTotal" class="favorites-home-set-total">
-                <strong class="is-up">{{ formatProfit(riserTotal) }}</strong>
+              <h2>{{ section.title }}</h2>
+              <p v-if="section.rows.length" class="favorites-home-set-total" title="Totals of the moves used to rank these cards">
+                <span v-if="section.totals.trend" :class="`is-${section.side}`">
+                  <span class="favorites-home-figure-label">Trend</span>{{ formatProfit(section.totals.trend) }}
+                </span>
+                <span v-if="section.totals.avg1" :class="`is-${section.side}`">
+                  <span class="favorites-home-figure-label">Avg 1 day</span>{{ formatProfit(section.totals.avg1) }}
+                </span>
               </p>
             </div>
-            <PriceSyncMoversPanel
-              variant="cards"
-              side="up"
-              :cards="lastSyncCards"
-              :movers="lastPriceSyncOutcome?.movers"
-              :set-day-tiles="favoriteSetDayTiles"
+            <PriceSyncMiniCardList
+              v-if="section.rows.length"
+              variant="home"
+              :rows="section.rows"
+              :direction="section.side"
               :source-cards="displayCards"
+              :background-floor="HOME_PRICE_TINT_FLOOR"
             />
-          </section>
-          <section class="favorites-home-section home-panel favorites-home-movers">
-            <div class="favorites-home-section-header">
-              <h2>Fallers</h2>
-              <p v-if="fallerTotal" class="favorites-home-set-total">
-                <strong class="is-down">{{ formatProfit(fallerTotal) }}</strong>
-              </p>
-            </div>
-            <PriceSyncMoversPanel
-              variant="cards"
-              side="down"
-              :cards="lastSyncCards"
-              :movers="lastPriceSyncOutcome?.movers"
-              :set-day-tiles="favoriteSetDayTiles"
-              :source-cards="displayCards"
-            />
+            <p v-else class="favorites-home-muted">No {{ section.title.toLowerCase() }} this sync.</p>
           </section>
         </div>
       </div>
@@ -832,13 +800,20 @@ onUnmounted(() => {
             <RouterLink :to="artStyleRoute(style)" class="favorites-home-art-row-title">
               {{ artStyleTitle(style) }}
             </RouterLink>
-            <FavoriteDayChangeTiles
+            <RouterLink
               v-if="style.dayChange"
-              variant="inline"
-              :background-floor="HOME_PRICE_TINT_FLOOR"
-              :items="[style.dayChange]"
-              @select="openStylePriceMovers"
-            />
+              :to="styleChangesRoute(style)"
+              class="favorites-home-art-moves"
+              :aria-label="`Open price changes for ${artStyleTitle(style)}`"
+              :title="`Trend: rose ${formatProfit(style.dayChange.up)}, fell ${formatProfit(style.dayChange.down)}`"
+            >
+              <span class="favorites-home-metric-net">
+                Trend <b :class="style.dayChange.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(style.dayChange.delta) }}</b>
+              </span>
+              <span v-if="style.dayChange.avg1?.current" class="favorites-home-metric-net" :title="avg1NetCaption(style.dayChange.avg1)">
+                Avg 1 day <b :class="style.dayChange.avg1.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(style.dayChange.avg1.delta) }}</b>
+              </span>
+            </RouterLink>
             <button
               type="button"
               class="favorites-home-star is-favorite"
@@ -849,20 +824,19 @@ onUnmounted(() => {
               ★
             </button>
           </div>
-          <div v-if="styleToday(style).shown.length" class="favorites-home-art-today">
+          <div v-if="style.cardTiles.length" class="favorites-home-art-today">
             <FavoriteDayChangeTiles
               variant="list"
               columns
-              show-price
               :background-floor="HOME_PRICE_TINT_FLOOR"
-              :items="styleToday(style).shown"
+              :items="style.cardTiles"
               empty-label="No owned cards in this art style."
               @select="openFavoriteCard"
               @ownership-changed="onCardOwnershipChanged"
             />
           </div>
           <p v-else class="favorites-home-muted">
-            {{ showChangedOnly && styleToday(style).ownedCount ? "No price changes in this art style." : "No owned cards in this art style." }}
+            No owned cards in this art style.
           </p>
         </div>
         </div>
@@ -874,9 +848,14 @@ onUnmounted(() => {
           <p class="favorites-home-set-total">
             <span class="is-up"><span class="favorites-home-figure-label">Rose</span>{{ formatProfit(homeDeckTotal.up) }}</span>
             <span class="is-down"><span class="favorites-home-figure-label">Fell</span>{{ formatProfit(homeDeckTotal.down) }}</span>
-            <strong :class="homeDeckTotal.delta < 0 ? 'is-down' : 'is-up'">
-              {{ formatProfit(homeDeckTotal.delta) }}
-            </strong>
+            <span>
+              <span class="favorites-home-figure-label">Trend</span>
+              <strong :class="homeDeckTotal.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(homeDeckTotal.delta) }}</strong>
+            </span>
+            <span v-if="avg1DeckById.size" :title="avg1NetCaption(avg1DeckTotal)">
+              <span class="favorites-home-figure-label">Avg 1 day</span>
+              <b :class="avg1DeckTotal.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(avg1DeckTotal.delta) }}</b>
+            </span>
           </p>
         </div>
         <div class="favorites-home-deck-grid">
@@ -920,15 +899,22 @@ onUnmounted(() => {
               :to="deckRoute(deck)"
               class="favorites-home-deck-diff"
               :class="deck.delta < 0 ? 'is-down' : 'is-up'"
-              :aria-label="`Open price changes for ${deck.name}, net ${formatProfit(deck.delta)}`"
+              :aria-label="`Open price changes for ${deck.name}, Trend net ${formatProfit(deck.delta)}${deck.avg1 ? `; ${avg1NetCaption(deck.avg1)}` : ''}`"
               title="Open price changes"
             >
               <strong class="favorites-home-deck-pill" :class="deck.delta < 0 ? 'is-down' : 'is-up'">
-                {{ formatProfit(deck.delta) }}
+                Trend {{ formatProfit(deck.delta) }}
               </strong>
               <span class="favorites-home-deck-split">
                 <span class="is-up">{{ formatProfit(deck.up) }}</span>
                 <span class="is-down">{{ formatProfit(deck.down) }}</span>
+              </span>
+              <span
+                v-if="deck.avg1"
+                class="favorites-home-metric-net"
+                :title="avg1NetCaption(deck.avg1)"
+              >
+                Avg 1 day <b :class="deck.avg1.delta < 0 ? 'is-down' : 'is-up'">{{ formatProfit(deck.avg1.delta) }}</b>
               </span>
               <span v-if="deck.current != null" class="favorites-home-deck-owned">{{ formatEuro(deck.current) }}</span>
             </RouterLink>
@@ -948,9 +934,9 @@ onUnmounted(() => {
       </template>
       <PriceSyncMoversPanel
         v-else
-        :cards="lastSyncCards"
+        :cards="detailSyncCards"
         :movers="lastPriceSyncOutcome?.movers"
-        :set-day-tiles="favoriteSetDayTiles"
+        :set-day-tiles="detailSetDayTiles"
         :source-cards="displayCards"
         :decks="deckIndex?.decks || []"
         :deck-pages="deckIndex?.pages || {}"

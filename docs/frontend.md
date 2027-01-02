@@ -104,7 +104,9 @@ Favourite ★ toggles on cards and sets appear on hover. Star art styles in the 
 
 Home **Risers** and **Fallers** show the same owned-single popularity flame as favourite cards. Favourite sets are listed as separate rows for each catalog-visible family member that is owned or starred, so a starred family root also shows its commander or eternal sibling. Rows are ordered by the absolute euro net, largest first. Each row shows that set’s owned count, the euro amounts for cards that rose and fell with the card counts in parentheses, and the net.
 
-Home and `/changes` can switch day diffs between Cardmarket **Trend** and **Avg 1 day**. A finish is included when either metric moved since the previous collection sync. The chosen metric is remembered on this device.
+Home always shows all owned cards in favourites and favourite art styles, with moved cards first. Card rows show **Trend** and **Avg 1 day** when available. They emphasize the largest move and also show the other move inline when it goes in the opposite direction. Hover, focus, or tap a row's price-details chevron to see both last-sync price ranges and **vs Trend**, the gap between the two displayed prices. **Risers** and **Fallers** rank each print and finish once by its largest euro move across either metric. Set, art-style, and deck summaries show the two metrics separately.
+
+Scoped `/changes` pages can switch day diffs between Cardmarket **Trend** and **Avg 1 day**. A finish is included in the sync data when either metric moved since the previous collection sync. The chosen detail metric is remembered on this device.
 
 A set or deck price-change page (`/changes`) lists owned risers and fallers from the last sync in separate columns. On a set page, **Cards** is the default; **Art styles** groups those same moves. A mixed art style can appear in both columns, and opening it only shows cards that moved in that column’s direction, ranked by absolute euro change.
 

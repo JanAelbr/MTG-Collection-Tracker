@@ -6,8 +6,9 @@ import { api, ignoreAborted } from "../api";
 import CardContextMenu from "./CardContextMenu.vue";
 import CardPopularityBadge from "./CardPopularityBadge.vue";
 import CardPreviewDialog from "./CardPreviewDialog.vue";
+import HomeCardPriceMetrics from "./HomeCardPriceMetrics.vue";
 import { formatEuro, formatProfit } from "../utils/format";
-import { cardFinish, cardRouteQuery } from "../utils/finishes";
+import { cardFinish, cardFinishLabel, cardRouteQuery } from "../utils/finishes";
 import { moverRowToTileCard, priceChangeStyle, priceChangeTinted } from "../utils/priceSyncMovers";
 import { scryfallSmallImageUri } from "../utils/scryfall";
 
@@ -27,14 +28,14 @@ function tileCard(row) {
   return moverRowToTileCard(row);
 }
 
-function changeClass(row) {
+function changeClass(row, prefix = "is-") {
   if (props.direction === "down") {
-    return "is-down";
+    return `${prefix}down`;
   }
   if (props.direction === "up") {
-    return "is-up";
+    return `${prefix}up`;
   }
-  return Number(row?.delta) < 0 ? "is-down" : "is-up";
+  return `${prefix}${Number(row?.delta) < 0 ? "down" : "up"}`;
 }
 
 function formatDelta(row) {
@@ -154,12 +155,12 @@ function closeActions() {
     <li
       v-for="(row, index) in rows"
       :key="row.id || row.label"
-      :class="priceChangeTinted(row.delta, backgroundFloor) ? changeClass(row) : ''"
-      :style="priceChangeStyle(row.delta, { floor: backgroundFloor })"
+      :class="priceChangeTinted(row.delta, backgroundFloor) ? changeClass(row, variant === 'home' ? 'is-home-' : 'is-') : ''"
+      :style="variant === 'home' ? undefined : priceChangeStyle(row.delta, { floor: backgroundFloor })"
     >
       <div
         class="price-sync-mini-row"
-        :class="{ 'is-link': Boolean(tileRoute(row)), 'is-deck': variant === 'detail' }"
+        :class="{ 'is-link': Boolean(tileRoute(row)), 'is-deck': variant === 'detail', 'is-home-mover': variant === 'home' }"
         @click="openTile(row, $event)"
       >
         <span v-if="variant !== 'detail'" class="price-sync-mini-rank">{{ index + 1 }}</span>
@@ -218,15 +219,16 @@ function closeActions() {
             <CardPopularityBadge :card="row" />
           </strong>
           <small v-if="tileCard(row).collectorNumber">
-            {{ tileCard(row).setCode }} #{{ tileCard(row).collectorNumber }}
+            {{ tileCard(row).setCode }} #{{ tileCard(row).collectorNumber }}<template v-if="row.homePrices && cardFinish(tileCard(row))"> · {{ cardFinishLabel(tileCard(row)) }}</template>
           </small>
+          <HomeCardPriceMetrics v-if="row.homePrices" :prices="row.homePrices" :card-name="tileCard(row).name || row.label" ranked />
         </span>
         <strong
           v-if="variant === 'detail'"
           class="price-sync-deck-pill"
           :class="changeClass(row)"
         >{{ formatProfit(Number(row.delta) || 0) }}</strong>
-        <strong v-else class="price-sync-movers-change" :class="changeClass(row)">
+        <strong v-else-if="!row.homePrices" class="price-sync-movers-change" :class="changeClass(row)">
           <span class="price-sync-movers-range">
             {{ formatEuro(row.previous) }} → {{ formatEuro(row.current) }}
           </span>
